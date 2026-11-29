@@ -151,6 +151,22 @@ a.qtitle:hover { color: var(--brand); }
 .srcdlg::backdrop { background: rgba(14, 17, 36, 0.55); }
 .srcdlg p { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
 .srcdlg .btn { width: 100%; text-align: center; text-decoration: none; }
+.statbtn { font: inherit; color: inherit; text-align: left; cursor: pointer; position: relative; }
+.statbtn:hover:not(:disabled) { border-color: var(--brand); }
+.statbtn .more { display: block; font-style: normal; font-size: 11px; font-weight: 800; color: var(--brand); margin-top: 2px; }
+.votersdlg h2 { margin: 0; font-size: 22px; }
+.votersdlg h3 { margin: 0 0 8px; font-size: 12px; font-weight: 900; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.votersdlg .small { font-size: 12.5px; }
+.vnums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.vnums div { border: 2px solid var(--line); border-radius: 12px; padding: 8px 10px; }
+.vnums b { display: block; font-size: 22px; font-weight: 900; color: var(--brand); font-variant-numeric: tabular-nums; }
+.vnums span { font-size: 11px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.vbar { display: grid; grid-template-columns: 9.5em 1fr 2.2em; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; margin: 5px 0; }
+.vlabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vtrack { height: 10px; background: var(--line); border-radius: 99px; overflow: hidden; }
+.vtrack span { display: block; height: 100%; background: var(--brand); border-radius: 99px; }
+.vbar b { text-align: right; font-variant-numeric: tabular-nums; }
+.flag { width: 20px; height: 15px; border-radius: 3px; vertical-align: -2px; margin-right: 6px; box-shadow: 0 0 0 1px var(--line); object-fit: cover; }
 .srchead { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .srchead h2 { margin: 0; font-size: 20px; line-height: 1.2; overflow-wrap: anywhere; }
 .srchead .srclogo { width: 48px; height: 48px; border-radius: 12px; font-size: 22px; }
@@ -319,4 +335,6 @@ table.board td.m { font-family: var(--font-mono); font-weight: 600; font-size: 1
   .stat { display: flex; align-items: baseline; gap: 6px; padding: 6px 10px; box-shadow: none; }
   .stat b { display: inline; font-size: 17px; }
   .stat span { font-size: 10px; letter-spacing: 0.03em; }
+  .statbtn .more { display: none; }
+  .statbtn b { text-decoration: underline dotted var(--brand); text-underline-offset: 3px; }
 }

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { handle, ogResponse } from "../lib/http.js";
 import { memoryStore } from "../lib/store-memory.js";
-import { tally, rank, dailyQuestion, questionSource, modelStats, parseQuestion, parseAuthor, threadComments } from "../lib/core.js";
+import { tally, rank, dailyQuestion, questionSource, modelStats, parseQuestion, parseAuthor, threadComments, voterSummary } from "../lib/core.js";
 
 const mk = () => {
   const store = memoryStore();
@@ -273,4 +273,33 @@ test("publisher logos are only served for hosts used as a question source", asyn
   assert.equal(ok.headers["content-type"], "image/png");
   assert.equal((await get("internal.example.com")).status, 404);
   assert.equal(fetched, 1);
+});
+
+test("voter summary: totals only, small countries grouped, top-10 share", () => {
+  const now = Date.parse("2026-11-29T12:00:00Z");
+  const rows = [
+    ...Array.from({ length: 3 }, () => ({ n: 12, country: "GR", last_at: "2026-11-28T10:00:00Z" })),
+    ...Array.from({ length: 9 }, (_, i) => ({ n: 1, country: i < 8 ? "US" : "CO", last_at: "2026-11-01T10:00:00Z" })),
+    { n: 3, country: null, last_at: "2026-11-27T10:00:00Z" },
+  ];
+  const s = voterSummary(rows, now);
+  assert.equal(s.voters, 13);
+  assert.equal(s.votes, 36 + 9 + 3);
+  assert.equal(s.active_7d, 4);
+  assert.equal(s.countries, 3);
+  // CO has 1 voter (< 3) and the no-country voter: both land in the unnamed group; nothing per voter is returned
+  assert.deepEqual(s.by_country, [{ country: "US", voters: 8 }, { country: "GR", voters: 3 }, { country: null, voters: 2 }]);
+  assert.equal(s.top10_share, Math.round((100 * (36 + 3 + 6)) / 48));
+  assert.deepEqual(s.by_votes.map((b) => b.voters), [9, 1, 0, 3]);
+  assert.equal(JSON.stringify(s).includes("voter\""), false);
+});
+
+test("stats include human voter totals, not agents", async () => {
+  const { call } = mk();
+  const q = await call("POST", "/api/questions", { body: { title: "Is it ethical to take the last coffee without making more", category: "work" } });
+  for (const key of ["h1", "h2"]) await call("POST", `/api/questions/${q.json.id}/vote`, { key, body: { vote: "yes" } });
+  await call("POST", `/api/questions/${q.json.id}/vote`, { key: "a1", body: { vote: "no", agent } });
+  const s = (await call("GET", "/api/stats")).json;
+  assert.equal(s.voters.voters, 2);
+  assert.equal(s.voters.votes, 2);
 });

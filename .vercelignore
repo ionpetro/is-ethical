@@ -1,0 +1,4 @@
+# Never upload local data or secrets on deploy (the site uses Vercel env vars).
+data/
+.env*
+video/out/

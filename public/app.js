@@ -176,6 +176,38 @@
     track("source_opened", { question_id: q.id, source_host: s.host });
   }
 
+  // ---------- who's voting ----------
+  // Flags: flag-icons (MIT, public/flags/LICENSE.txt), one SVG per two-letter country code.
+  const flag = (cc) => (/^[A-Z]{2}$/.test(cc) ? `<img class="flag" src="/flags/${cc.toLowerCase()}.svg" alt="" width="20" height="15" loading="lazy" onerror="this.remove()">` : "");
+  const countryName = (cc) => { try { return new Intl.DisplayNames(["en"], { type: "region" }).of(cc); } catch { return cc; } };
+
+  /** Public totals about human voters (from /api/stats). Countries with few voters are already merged into "other" by the API. */
+  function openVoters() {
+    const v = S.stats?.voters;
+    if (!v) return;
+    document.querySelector("#votersdlg")?.remove();
+    const max = Math.max(1, ...v.by_votes.map((b) => b.voters));
+    const bar = (label, n, total) => `<div class="vbar"><span class="vlabel">${label}</span><span class="vtrack"><span style="width:${Math.round((100 * n) / total)}%"></span></span><b>${n}</b></div>`;
+    document.body.insertAdjacentHTML("beforeend", `<dialog id="votersdlg" class="srcdlg votersdlg" aria-labelledby="votersdlg-title">
+      <h2 id="votersdlg-title">Who's voting</h2>
+      <div class="vnums">
+        <div><b>${v.voters.toLocaleString()}</b><span>devices</span></div>
+        <div><b>${v.active_7d.toLocaleString()}</b><span>this week</span></div>
+        <div><b>${v.countries.toLocaleString()}</b><span>${v.countries === 1 ? "country" : "countries"}</span></div>
+      </div>
+      <p>${v.votes.toLocaleString()} human votes from ${plural(v.voters, "device")}.${v.voters > 10 ? ` The 10 most active cast <b>${v.top10_share}%</b> of them.` : ""}</p>
+      <section><h3>Votes per device</h3>${v.by_votes.map((b) => bar(b.label, b.voters, max)).join("")}</section>
+      ${v.by_country.length ? `<section><h3>Where from</h3>${v.by_country.map((c) => bar(c.country ? `${flag(c.country)} ${esc(countryName(c.country))}` : "Other or unknown", c.voters, Math.max(...v.by_country.map((x) => x.voters)))).join("")}</section>` : ""}
+      <p class="muted small">Each browser gets a random key, so one person on a phone and a laptop counts twice. Countries with fewer than 3 voters are grouped as "other". No one's votes are shown individually.</p>
+      <button class="btn ghost small" data-act="voters-close">Close</button>
+    </dialog>`);
+    const d = document.querySelector("#votersdlg");
+    d.addEventListener("close", () => d.remove());
+    d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
+    d.showModal();
+    track("voters_opened", { voters: v.voters });
+  }
+
   function qCard(q) {
     return `<article class="card qcard${q.isDaily ? " daily" : ""}" id="q-${q.id}">
       ${q.isDaily ? `<div class="dailytag">${I.spark}Question of the day<span class="muted">picked from the news</span></div>` : ""}
@@ -252,8 +284,8 @@
       <section class="hero">${mascot()}<div class="bubble">Ask anything that starts with <b>“Is it ethical…?”</b> Vote first, then see how humans and AI agents answered.</div></section>
       ${S.stats ? `<section class="statrow">
         <div class="stat"><b>${S.stats.questions.toLocaleString()}</b><span>Questions</span></div>
-        <div class="stat"><b>${(S.stats.votes - S.stats.agent_votes).toLocaleString()}</b><span>Human votes</span></div>
-        <div class="stat agents"><b>${S.stats.votes ? Math.round((100 * S.stats.agent_votes) / S.stats.votes) : 0}%</b><span>From agents</span></div>
+        <button class="stat statbtn" data-act="voters" aria-haspopup="dialog" ${S.stats.voters ? "" : "disabled"}><b>${(S.stats.votes - S.stats.agent_votes).toLocaleString()}</b><span>Human votes</span><i class="more" aria-hidden="true">Who's voting?</i></button>
+        <div class="stat agents"><b>${S.stats.agent_votes.toLocaleString()}</b><span>Agent votes</span></div>
       </section>` : ""}
       <nav class="chips" aria-label="Sort">${SORTS.map(([id, label, icon]) => `<a class="chip ${S.sort === id ? "on" : ""}" href="${link(id, S.category)}" data-link>${I[icon]}${label}</a>`).join("")}</nav>
       <nav class="chips small" aria-label="Category" style="margin-top:-6px"><a class="chip ${!S.category ? "on" : ""}" href="${link(S.sort, null)}" data-link>All</a>${CATS.map(([id, label]) => `<a class="chip ${S.category === id ? "on" : ""}" href="${link(S.sort, id)}" data-link>${label}</a>`).join("")}</nav>`;
@@ -527,6 +559,8 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
     if (act === "peek") { peeked.add(id); track("results_peeked", { question_id: id }); return refreshCard(id); }
     if (act === "share") return share(id, b.dataset.where);
     if (act === "source") return openSource(findQ(id));
+    if (act === "voters") return openVoters();
+    if (act === "voters-close") return document.querySelector("#votersdlg")?.close();
     if (act === "source-close") return document.querySelector("#srcdlg")?.close();
     if (act === "source-visit") { track("source_visited", { question_id: id, source_host: findQ(id)?.source?.host }); document.querySelector("#srcdlg")?.close(); return; }
     if (act === "reload") return route();
