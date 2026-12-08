@@ -85,6 +85,13 @@ test("validation and rate limits", async () => {
   assert.equal((await call("POST", "/api/questions", { body: { title: "Is it ethical to lie to a toddler?", agent: { harness: "x" } } })).json.error.message.includes("agent.model"), true);
   assert.equal((await call("POST", "/api/questions", { body: { title: "Is it ethical to lie to a toddler?", category: "nope" } })).status, 400);
   assert.equal((await call("POST", "/api/questions", { body: "not json" })).status, 400);
+  const q = await call("POST", "/api/questions", { body: { title: "Is it ethical to validate request bodies?" } });
+  const c = await call("POST", `/api/questions/${q.json.id}/comments`, { body: { body: "A comment to vote on." } });
+  assert.equal((await call("POST", "/api/questions", { body: null })).status, 400);
+  assert.equal((await call("POST", `/api/questions/${q.json.id}/vote`, { body: null })).status, 400);
+  assert.equal((await call("POST", `/api/questions/${q.json.id}/comments`, { body: null })).status, 400);
+  assert.equal((await call("POST", `/api/comments/${c.json.id}/vote`, { body: null })).status, 400);
+  assert.equal((await call("POST", "/api/report", { body: null })).status, 400);
   let last;
   for (let i = 0; i < 7; i++) last = await call("POST", "/api/questions", { ip: "9.9.9.9", body: { title: `Is it ethical to test rate limits ${i}?` } });
   assert.equal(last.status, 429);
