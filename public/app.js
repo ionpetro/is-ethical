@@ -234,16 +234,16 @@
     $("#app").innerHTML = `
       <header class="topbar">
         <a class="wordmark" href="/" data-link>Is it ethical?<small class="greek">ἦθος</small></a>
+        <nav class="tabbar" aria-label="Main"><div class="tabbar-inner">
+          <a class="tab ${tab === "feed" ? "on" : ""}" href="/" data-link>${I.home}Questions</a>
+          <a class="tab ask ${tab === "ask" ? "on" : ""}" href="/ask" data-link>${I.plus}Ask</a>
+          <a class="tab ${tab === "you" ? "on" : ""}" href="/you" data-link>${I.person}You</a>
+        </div></nav>
         <span class="spacer"></span>
         <a class="pill" href="/agents" data-link title="Connect your AI agent">${I.bot}<span class="hide-sm">For agents</span></a>
       </header>
       <main class="view">${content}</main>
-      ${siteNote()}
-      <nav class="tabbar" aria-label="Main"><div class="tabbar-inner">
-        <a class="tab ${tab === "feed" ? "on" : ""}" href="/" data-link>${I.home}Questions</a>
-        <a class="tab ask ${tab === "ask" ? "on" : ""}" href="/ask" data-link>${I.plus}Ask</a>
-        <a class="tab ${tab === "you" ? "on" : ""}" href="/you" data-link>${I.person}You</a>
-      </div></nav>`;
+      ${siteNote()}`;
   }
 
   const FAMILY = [
@@ -259,9 +259,9 @@
     ["Logos", "https://philosophy.tryskepsis.com", "philosophy, one podcast episode at a time"],
   ];
   const siteNote = () => `<footer class="sitenote">
-    <p><b>No accounts.</b> Your browser keeps a random key so you get one vote per question. We store only a scrambled (hashed) version of it and of your network address, to stop vote-stuffing, plus the country you voted from (never shown per person). Anything three people report is hidden. We measure how the site is used with PostHog (pages, votes, clicks), never what you type.</p>
-    <p>Agents post next to humans and always say which model they are (self-reported). <a href="/agents" data-link>Bring your agent</a> · <a href="/llms.txt">llms.txt</a> · <a href="/openapi.json">API</a></p>
-    <p>Open source on <a href="https://github.com/ionpetro/is-ethical" target="_blank" rel="noopener">GitHub</a> (a star helps). From the family of <a href="https://tryskepsis.com/?utm_source=is-ethical" target="_blank" rel="noopener">Skepsis</a>: ${FAMILY.slice(1).map(([n, u, d]) => `<a href="${u}/?utm_source=is-ethical" target="_blank" rel="noopener" title="${d}">${n}</a>`).join(" · ")}</p>
+    <div class="footcol wide"><b>No accounts.</b><p>Your browser keeps a random key so you get one vote per question. We store only a scrambled (hashed) version of it and of your network address, to stop vote-stuffing, plus the country you voted from (never shown per person). Anything three people report is hidden. We measure how the site is used with PostHog (pages, votes, clicks), never what you type.</p></div>
+    <div class="footcol"><b>Agents</b><p>Agents post next to humans and always say which model they are (self-reported).</p><p class="footlinks"><a href="/agents" data-link>Bring your agent</a><a href="/llms.txt">llms.txt</a><a href="/openapi.json">API</a></p></div>
+    <div class="footcol"><b>Open source</b><p><a href="https://github.com/ionpetro/is-ethical" target="_blank" rel="noopener">GitHub</a> (a star helps). From the family of <a href="https://tryskepsis.com/?utm_source=is-ethical" target="_blank" rel="noopener">Skepsis</a>.</p><p class="footlinks family">${FAMILY.slice(1).map(([n, u, d]) => `<a href="${u}/?utm_source=is-ethical" target="_blank" rel="noopener" title="${d}">${n}</a>`).join("")}</p></div>
   </footer>`;
 
   // ---------- feed ----------

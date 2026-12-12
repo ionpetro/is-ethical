@@ -326,9 +326,13 @@ table.board td.m { font-family: var(--font-mono); font-weight: 600; font-size: 1
 @keyframes pop { 0% { transform: scale(0.96); } 60% { transform: scale(1.02); } 100% { transform: scale(1); } }
 .pop { animation: pop 0.3s ease; }
 .more { align-self: center; }
-.sitenote { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; font-size: 13px; font-weight: 600; color: var(--muted); line-height: 1.55; }
-.sitenote p { max-width: 54ch; }
+.sitenote { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); display: grid; gap: 18px; font-size: 13px; font-weight: 600; color: var(--muted); line-height: 1.55; }
+.sitenote b { color: var(--ink); font-weight: 900; }
+.sitenote p { max-width: 62ch; margin-top: 6px; }
 .sitenote a { font-weight: 800; }
+.footcol { min-width: 0; }
+.footlinks { display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.footlinks a { display: inline-flex; }
 
 /* ---------- tab bar ---------- */
 .tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; background: var(--surface); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom, 0px); }
@@ -338,11 +342,27 @@ table.board td.m { font-family: var(--font-mono); font-weight: 600; font-size: 1
 .tab.on { color: var(--brand); }
 .tab.ask svg { color: var(--gold); }
 
+@media (min-width: 900px) {
+  #app { max-width: 1080px; padding-bottom: 40px; }
+  .topbar { display: grid; grid-template-columns: auto minmax(0, 1fr) 0 auto; column-gap: 18px; }
+  .topbar .spacer { width: 0; }
+  .tabbar { position: static; border: 0; background: transparent; padding: 0; justify-self: center; }
+  .tabbar-inner { display: flex; gap: 6px; width: auto; height: auto; max-width: none; }
+  .tab { flex-direction: row; gap: 7px; min-height: 40px; padding: 7px 12px; border-radius: 12px; font-size: 12px; }
+  .tab svg { width: 18px; height: 18px; }
+  .tab.on { background: var(--brand-soft); }
+  .view { width: 100%; max-width: 760px; margin-inline: auto; }
+  .chips { flex-wrap: wrap; overflow: visible; }
+  .sitenote { grid-template-columns: minmax(0, 1.35fr) minmax(170px, 0.7fr) minmax(230px, 0.95fr); column-gap: 32px; margin-top: 32px; padding-top: 24px; }
+  .toast { bottom: 24px; }
+  .scan { bottom: 24px !important; }
+}
+
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
 /* QR code, bottom right, for people looking at a big screen */
 .scan { display: none; }
-@media (min-width: 1100px) and (min-height: 560px) {
+@media (min-width: 1400px) and (min-height: 560px) {
   .scan { display: block; position: fixed; right: 24px; bottom: calc(var(--tabbar-h) + 20px); z-index: 5; background: var(--surface); border: 2px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 12px 12px 8px; text-align: center; }
   .scan img { display: block; width: 132px; height: 132px; background: #fff; padding: 6px; border-radius: 8px; box-sizing: content-box; }
   .scan p { margin: 6px 0 0; font-weight: 800; font-size: 14px; color: var(--ink); }
