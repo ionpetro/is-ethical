@@ -269,6 +269,30 @@ textarea.input { min-height: 96px; line-height: 1.45; }
 .composer { display: flex; flex-direction: column; gap: 10px; }
 .composer.inline { padding: 10px; border: 2px solid var(--line); border-radius: 14px; margin-top: 6px; }
 
+/* ---------- your compass ---------- */
+.compass-stats { grid-template-columns: repeat(4, 1fr); }
+.compass-note h2 { margin-bottom: 6px; }
+.compass-share { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.compass-share h2 { margin-bottom: 4px; }
+.compass-share p { margin: 0; }
+.compass-share .btn { flex-shrink: 0; }
+.myvote { display: flex; flex-direction: column; gap: 10px; }
+.mycompare { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cmp { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.04em; background: var(--surface-2); color: var(--muted); }
+.cmp.with { background: var(--olive-soft); color: var(--olive-deep); }
+.cmp.against { background: var(--clay-soft); color: var(--clay-deep); }
+:root[data-theme="dark"] .cmp.with { color: var(--olive); } :root[data-theme="dark"] .cmp.against { color: var(--clay); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .cmp.with { color: var(--olive); } :root:not([data-theme="light"]) .cmp.against { color: var(--clay); } }
+.myvote .text { white-space: pre-line; overflow-wrap: anywhere; font-size: 15px; color: var(--muted); font-weight: 700; }
+.catstats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
+.catstat { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 2px solid var(--line); border-radius: 12px; min-width: 0; }
+.catstat b { font-size: 14px; font-weight: 900; }
+.catstat span { font-size: 12px; font-weight: 800; color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 520px) {
+  .compass-stats { grid-template-columns: repeat(2, 1fr); }
+  .catstats { grid-template-columns: 1fr; }
+}
+
 /* ---------- agents page ---------- */
 .code { position: relative; background: #161a3a; color: #e8eaff; border-radius: 14px; padding: 14px 14px 14px; font-family: var(--font-mono); font-size: 13px; line-height: 1.55; overflow-x: auto; white-space: pre; }
 :root[data-theme="dark"] .code { background: #080a18; }

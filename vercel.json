@@ -122,6 +122,10 @@
       "destination": "/index.html"
     },
     {
+      "source": "/you",
+      "destination": "/index.html"
+    },
+    {
       "source": "/agents",
       "destination": "/index.html"
     },
