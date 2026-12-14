@@ -58,7 +58,7 @@ const eye = (ex, ey) => `
 const eyes = eye(0, 0) + eye(size - 7, 0) + eye(0, size - 7);
 
 // Centre cover: circular badge with a brand ring, Homer breaking out over the top edge.
-const pad = Math.round(total * 0.24);
+const pad = Math.round(total * 0.20);
 const cx = total / 2, cy = total / 2;
 const badgeR = pad / 2 + 0.4;
 const mascotScale = (pad * 0.94) / 124;

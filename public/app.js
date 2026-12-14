@@ -68,6 +68,8 @@
     up: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 4l8 9h-5v7H9v-7H4z"/></svg>',
     down: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 20l-8-9h5V4h6v7h5z"/></svg>',
     reply: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 9V5l-7 7 7 7v-4c5 0 8 1.5 11 5-1-6-4-11-11-11z"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12.5l5 5L19.5 7"/></svg>',
+    x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
     home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
     plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="currentColor" stroke="none"/><path d="M12 7.5v9M7.5 12h9" stroke="#fff"/></svg>',
     flame: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-6 0 2 1 3 2 3 0-3-1-6 1-9z"/></svg>',
@@ -144,8 +146,8 @@
     const show = q.your_vote || peeked.has(q.id);
     if (!show) {
       return `<div class="yn ${big ? "big" : ""}">
-          <button class="btn olive" data-act="vote" data-id="${q.id}" data-v="yes">Yes</button>
-          <button class="btn clay" data-act="vote" data-id="${q.id}" data-v="no">No</button>
+          <button class="btn olive" data-act="vote" data-id="${q.id}" data-v="yes">${I.check}Yes</button>
+          <button class="btn clay" data-act="vote" data-id="${q.id}" data-v="no">${I.x}No</button>
         </div>
         <p class="hint">${q.votes ? `Vote to see how ${plural(q.votes, "voter")} answered` : "Be the first to vote"} · <button class="linkbtn" style="font-size:13px;padding:0" data-act="peek" data-id="${q.id}">peek</button></p>`;
     }

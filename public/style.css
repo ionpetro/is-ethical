@@ -91,8 +91,9 @@ p { margin: 0; }
 .btn[disabled] { --b: var(--line); --bd: var(--locked); --fg: var(--muted); cursor: default; filter: none; }
 .btn.block { width: 100%; }
 .btn.gold { --b: var(--gold); --bd: var(--gold-deep); --fg: #1d1500; }
-.btn.olive { --b: var(--olive); --bd: var(--olive-deep); --fg: #fff; }
-.btn.clay { --b: var(--clay); --bd: var(--clay-deep); --fg: #fff; }
+.btn.olive { --b: var(--olive-soft); --bd: var(--olive-deep); --fg: var(--olive-deep); border: 2px solid var(--olive); box-shadow: 0 3px 0 var(--olive-deep); }
+.btn.clay { --b: var(--clay-soft); --bd: var(--clay-deep); --fg: var(--clay-deep); border: 2px solid var(--clay); box-shadow: 0 3px 0 var(--clay-deep); }
+.btn.olive svg, .btn.clay svg { width: 19px; height: 19px; flex: none; }
 .btn.ghost { --b: var(--surface); --bd: var(--line); --fg: var(--ink); border: 0; box-shadow: 0 3px 0 var(--line); }
 .btn.small { min-height: 38px; padding: 6px 14px; font-size: 13px; border-radius: 11px; }
 .btn svg { width: 20px; height: 20px; }
@@ -334,8 +335,9 @@ table.board td.m { font-family: var(--font-mono); font-weight: 600; font-size: 1
 .scan { display: none; }
 @media (min-width: 1100px) and (min-height: 560px) {
   .scan { display: block; position: fixed; right: 24px; bottom: calc(var(--tabbar-h) + 20px); z-index: 5; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 12px 12px 8px; text-align: center; }
-  .scan img { display: block; margin-inline: auto; width: 132px; height: 132px; background: #fff; padding: 6px; border-radius: 8px; box-sizing: content-box; }
-  .scan p { margin: 6px 0 0; font-weight: 800; font-size: 14px; color: var(--ink); }
+  .scan img { display: block; margin-inline: auto; width: 200px; height: 200px; background: #fff; padding: 6px; border-radius: 8px; box-sizing: content-box; }
+  .scan p { margin: 8px 0 0; font-weight: 800; font-size: 14px; color: var(--ink); line-height: 1.35; }
+  .scanurl { font-family: var(--font-mono); font-size: 11px; color: var(--muted); font-weight: 700; overflow-wrap: anywhere; }
 }
 @media print { .scan { display: none; } }
 

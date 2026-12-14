@@ -4,7 +4,7 @@
   <rect x="30.12" y="4.12" width="5.76" height="5.76" rx="1.7" fill="none" stroke="#3446c9" stroke-width="1.24"/>
   <rect x="32.1" y="6.1" width="2.8" height="2.8" rx="0.85" fill="#161a3a"/>
   <rect x="4.12" y="30.12" width="5.76" height="5.76" rx="1.7" fill="none" stroke="#3446c9" stroke-width="1.24"/>
-  <rect x="6.1" y="32.1" width="2.8" height="2.8" rx="0.85" fill="#161a3a"/><circle cx="20.5" cy="20.5" r="5.95" fill="#ffffff"/><circle cx="20.5" cy="20.5" r="5.4" fill="#ffffff" stroke="#d99a06" stroke-width="0.85"/><g transform="translate(15.80 13.73) scale(0.0758)" shape-rendering="auto"><g>
+  <rect x="6.1" y="32.1" width="2.8" height="2.8" rx="0.85" fill="#161a3a"/><circle cx="20.5" cy="20.5" r="4.95" fill="#ffffff"/><circle cx="20.5" cy="20.5" r="4.4" fill="#ffffff" stroke="#d99a06" stroke-width="0.85"/><g transform="translate(16.74 15.12) scale(0.0606)" shape-rendering="auto"><g>
     <path d="M22 88q-14 6-17-6" stroke="#e8c79c" stroke-width="6" stroke-linecap="round" fill="none"/>
     <ellipse cx="34" cy="95" rx="8" ry="7" fill="#e8c79c"/><ellipse cx="84" cy="95" rx="8" ry="7" fill="#e8c79c"/>
     <path d="M18 92q2-52 44-54 40 2 42 54z" fill="#c99a5e"/>
