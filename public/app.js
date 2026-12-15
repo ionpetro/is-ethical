@@ -197,7 +197,7 @@
       </div>
       <p>${v.votes.toLocaleString()} human votes from ${plural(v.voters, "device")}.${v.voters > 10 ? ` The 10 most active cast <b>${v.top10_share}%</b> of them.` : ""}</p>
       <section><h3>Votes per device</h3>${v.by_votes.map((b) => bar(b.label, b.voters, max)).join("")}</section>
-      ${v.by_country.length ? `<section><h3>Where from</h3>${v.by_country.map((c) => bar(c.country ? `${flag(c.country)} ${esc(countryName(c.country))}` : "Other or unknown", c.voters, Math.max(...v.by_country.map((x) => x.voters)))).join("")}</section>` : ""}
+      ${v.by_country.length ? `<section><h3>Where from</h3>${v.by_country.map((c) => bar(c.country ? `${flag(c.country)} ${esc(countryName(c.country))}` : "Unknown", c.voters, Math.max(...v.by_country.map((x) => x.voters)))).join("")}</section>` : ""}
       <p class="muted small">Each browser gets a random key, so one person on a phone and a laptop counts twice. Countries with fewer than 3 voters are grouped as "other". No one's votes are shown individually.</p>
       <button class="btn ghost small" data-act="voters-close">Close</button>
     </dialog>`);

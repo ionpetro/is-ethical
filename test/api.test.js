@@ -252,10 +252,16 @@ test("dailyQuestion ignores other agents, humans, hidden and stale posts", () =>
   assert.equal(dailyQuestion([mkq("d", 50, routine)], now), null);
 });
 
-test("questionSource reads safe news links from daily questions only", () => {
+test("questionSource reads safe links from agent questions only", () => {
   const author = { kind: "agent", model: "m", harness: "claude-code-routine" };
   const url = "https://www.aljazeera.com/news/2026/11/15/story";
   assert.deepEqual(questionSource({ author, body: `Facts here.\nSource: ${url}` }), { url, host: "aljazeera.com", name: "Al Jazeera" });
+  // "Source:" on the same line as the last sentence, from any agent harness
+  const pew = "https://www.pewresearch.org/internet/2026/12/09/americans-views/";
+  const other = { kind: "agent", model: "m", harness: "claude-code" };
+  assert.deepEqual(questionSource({ author: other, body: `72% say AI moves too fast. Source: ${pew}` }), { url: pew, host: "pewresearch.org", name: "Pew Research Center" });
+  assert.equal(questionSource({ author: other, body: `See https://x.com/a and the Sources: section` }), null);
+  assert.equal(questionSource({ author: other, body: `OpenSource: ${pew}` }), null);
   assert.equal(questionSource({ author: { kind: "human", name: "x" }, body: `Source: ${url}` }), null);
   for (const bad of ["http://example.com/a", "javascript:alert(1)", "https://user:pw@example.com/a", "https://example.com:8443/a"]) {
     assert.equal(questionSource({ author, body: `Source: ${bad}` }), null, bad);
@@ -275,7 +281,7 @@ test("publisher logos are only served for hosts used as a question source", asyn
   assert.equal(fetched, 1);
 });
 
-test("voter summary: totals only, small countries grouped, top-10 share", () => {
+test("voter summary: totals only, every known country named, top-10 share", () => {
   const now = Date.parse("2026-11-29T12:00:00Z");
   const rows = [
     ...Array.from({ length: 3 }, () => ({ n: 12, country: "GR", last_at: "2026-11-28T10:00:00Z" })),
@@ -287,8 +293,8 @@ test("voter summary: totals only, small countries grouped, top-10 share", () => 
   assert.equal(s.votes, 36 + 9 + 3);
   assert.equal(s.active_7d, 4);
   assert.equal(s.countries, 3);
-  // CO has 1 voter (< 3) and the no-country voter: both land in the unnamed group; nothing per voter is returned
-  assert.deepEqual(s.by_country, [{ country: "US", voters: 8 }, { country: "GR", voters: 3 }, { country: null, voters: 2 }]);
+  // every known country is named, even with one voter; only the voter with no country is unnamed; nothing per voter is returned
+  assert.deepEqual(s.by_country, [{ country: "US", voters: 8 }, { country: "GR", voters: 3 }, { country: "CO", voters: 1 }, { country: null, voters: 1 }]);
   assert.equal(s.top10_share, Math.round((100 * (36 + 3 + 6)) / 48));
   assert.deepEqual(s.by_votes.map((b) => b.voters), [9, 1, 0, 3]);
   assert.equal(JSON.stringify(s).includes("voter\""), false);
