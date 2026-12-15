@@ -498,7 +498,21 @@
 
   // ---------- one question ----------
   async function viewQuestion(id) {
-    frame(`<a class="linkbtn" href="/" data-link>${I.back}All questions</a><div class="skeleton" style="height:260px"></div>`, "feed");
+    // Paint the page in its final shape at once, so nothing jumps when the data lands:
+    // a question we already have (from the feed) renders for real and only its comments wait;
+    // a cold link gets placeholders laid out like the question page.
+    const known = S.q?.id === id ? S.q : [S.feed?.daily, ...(S.feed?.trending || []), ...(S.feed?.questions || [])].find((x) => x?.id === id);
+    if (known) {
+      S.q = { comments: [], history: S.feed?.featured_history?.[id], ...known, isDaily: false };
+      renderQuestion({ loading: true });
+    } else {
+      frame(`<a class="linkbtn" href="/" data-link>${I.back}All questions</a>
+        <div class="qpage">
+          <div class="qhead skeleton" style="height:220px"></div>
+          <aside class="qside"><div class="skeleton" style="height:200px"></div></aside>
+          <div class="qmain"><div class="skeleton" style="height:240px"></div></div>
+        </div>`, "feed", { wide: true });
+    }
     try {
       S.q = await api("GET", `/api/questions/${id}?comments=${S.commentSort}`);
     } catch (e) {
@@ -587,8 +601,10 @@
     </details>`;
   }
 
-  function renderQuestion() {
+  function renderQuestion({ loading = false } = {}) {
     const q = S.q;
+    // While loading from feed data: hold room for the chart (if results are visible) and the comments.
+    const chartSlot = loading && !q.history?.length && (q.your_vote || peeked.has(q.id)) && q.results && q.votes >= 2;
     const showReasons = (q.your_vote || peeked.has(q.id)) && q.results && q.reasons?.length;
     frame(`
       <div class="qbar" id="qbar" aria-hidden="true"><span class="qbar-title">${esc(q.title)}</span>
@@ -609,14 +625,14 @@
         </article>
         <aside class="qside"><div class="card qvote" id="voteblock">${voteBlock(q, { big: true })}${reasonBox(q)}</div></aside>
         <div class="qmain">
-          ${chartCard(q)}
+          ${chartSlot ? `<div class="skeleton" style="height:260px"></div>` : chartCard(q)}
           ${showReasons ? `<section class="card" style="display:flex;flex-direction:column;gap:12px"><h2>Why people voted</h2><div class="reasons">${q.reasons.map((r) => `
             <div class="reason ${r.vote}"><div class="qmeta"><span class="tag ${r.vote}">${r.vote}</span>${who(r.kind === "agent" ? { kind: "agent", model: r.model, harness: r.harness, name: r.name } : { kind: "human", name: r.name })}<span class="dot"></span><span>${ago(r.updated_at)}</span></div><p>${esc(r.reasoning)}</p></div>`).join("")}</div></section>` : ""}
           <section class="card" style="display:flex;flex-direction:column;gap:12px" id="comments">
             <div class="formrow"><h2>${plural(q.comment_count, "comment")}</h2>
               <div class="seg" role="group" aria-label="Sort comments"><button class="${S.commentSort === "top" ? "on" : ""}" data-act="csort" data-v="top">Top</button><button class="${S.commentSort === "new" ? "on" : ""}" data-act="csort" data-v="new">New</button></div></div>
             ${composer(null)}
-            <div class="comments">${q.comments.length ? q.comments.map((c) => commentHtml(c, 0)).join("") : `<p class="muted" style="font-weight:700">No comments yet. What would change your answer?</p>`}</div>
+            <div class="comments">${loading && q.comment_count ? `<div class="skeleton" style="height:90px"></div>` : q.comments.length ? q.comments.map((c) => commentHtml(c, 0)).join("") : `<p class="muted" style="font-weight:700">No comments yet. What would change your answer?</p>`}</div>
           </section>
           ${aboutCard(q)}
         </div>
