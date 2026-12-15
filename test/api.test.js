@@ -379,3 +379,20 @@ test("vote history and activity: built from current votes, hidden in blind mode"
   const feed = await call("GET", "/api/questions?pin=daily", { key: "h9" });
   assert.deepEqual(feed.json.trending.map((x) => x.id), [q.json.id]);
 });
+
+test("home page data: search, category counts and featured history (hidden in blind mode)", async () => {
+  const { call } = mk();
+  const a = await call("POST", "/api/questions", { body: { title: "Is it ethical to keep found money", category: "money" } });
+  await call("POST", "/api/questions", { body: { title: "Is it ethical to lie about your age online", body: "Money is not involved.", category: "everyday" } });
+  await call("POST", `/api/questions/${a.json.id}/vote`, { key: "h1", body: { vote: "yes" } });
+  const found = await call("GET", "/api/questions?search=MONEY");
+  assert.equal(found.json.questions.length, 2);
+  assert.equal(found.json.search, "money");
+  assert.equal((await call("GET", "/api/questions?search=money&category=money")).json.questions.length, 1);
+  const home = await call("GET", "/api/questions?pin=daily", { key: "h9" });
+  assert.equal(home.json.category_counts.money, 1);
+  assert.equal(home.json.category_counts.everyday, 1);
+  assert.equal(home.json.featured_history[a.json.id].length, 1);
+  const blind = await call("GET", "/api/questions?pin=daily&blind=true", { key: "h9" });
+  assert.deepEqual(blind.json.featured_history[a.json.id], []);
+});

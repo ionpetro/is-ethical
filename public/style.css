@@ -318,14 +318,6 @@ table.board td.m { font-family: var(--font-mono); font-weight: 600; font-size: 1
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
-/* QR code, bottom right, for people looking at a big screen */
-.scan { display: none; }
-@media (min-width: 1100px) and (min-height: 560px) {
-  .scan { display: block; position: fixed; right: 24px; bottom: calc(var(--tabbar-h) + 20px); z-index: 5; background: var(--surface); border: 2px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 12px 12px 8px; text-align: center; }
-  .scan img { display: block; width: 132px; height: 132px; background: #fff; padding: 6px; border-radius: 8px; box-sizing: content-box; }
-  .scan p { margin: 6px 0 0; font-weight: 800; font-size: 14px; color: var(--ink); }
-}
-@media print { .scan { display: none; } }
 
 /* phones: keep the first question's Yes/No above the tab bar */
 @media (max-width: 520px) {
@@ -420,5 +412,113 @@ table.board td.m { font-family: var(--font-mono); font-weight: 600; font-size: 1
   .qhead h1 { font-size: 34px; }
 }
 .qmain { display: flex; flex-direction: column; gap: 16px; }
-/* The QR card would sit on top of the wide question page on mid-size screens. */
-@media (max-width: 1499px) { body.wide .scan { display: none; } }
+
+/* ---------- home page, laid out like a market home page ---------- */
+.search { flex: 1; max-width: 420px; display: flex; align-items: center; gap: 8px; margin: 0 auto; padding: 0 12px; height: 40px; border-radius: 12px; background: var(--surface-2); border: 2px solid transparent; }
+.search:focus-within { border-color: var(--brand); background: var(--surface); }
+.search svg { width: 17px; height: 17px; color: var(--muted); flex: none; }
+.search input { flex: 1; min-width: 0; border: 0; background: transparent; outline: none; font-weight: 700; font-size: 15px; }
+.topbar .spacer { display: none; }
+.askbtn { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+.askbtn svg { width: 16px; height: 16px; }
+.askbtn svg path { stroke: #1d1500; }
+.askbtn svg circle { fill: transparent; }
+@media (max-width: 460px) { .search { padding: 0 10px; } .search input::placeholder { color: transparent; } }
+
+.cattabs { display: flex; gap: 22px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line); padding: 2px 2px 0; margin-top: 4px; }
+.cattabs::-webkit-scrollbar { display: none; }
+.cattabs a { flex: none; padding: 10px 0 11px; color: var(--muted); font-weight: 800; font-size: 15px; text-decoration: none; border-bottom: 3px solid transparent; margin-bottom: -1px; }
+.cattabs a:hover { color: var(--ink); }
+.cattabs a.on { color: var(--ink); border-bottom-color: var(--ink); }
+
+.home { display: flex; flex-direction: column; gap: 18px; padding-top: 16px; }
+.homemain { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.homeside { display: flex; flex-direction: column; gap: 14px; }
+.view:has(> .cattabs) { padding-top: 6px; }
+
+/* featured carousel */
+.hero-card { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.hero-slide { display: grid; grid-template-columns: 1fr; gap: 16px; padding: 18px; }
+.herotext { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.herotitle { font-size: 24px; font-weight: 900; line-height: 1.2; color: var(--ink); text-decoration: none; text-wrap: balance; }
+.herotitle:hover { color: var(--brand); }
+.trendtag { color: var(--flame); }
+.herovote { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.herochart { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.herochart.locked { align-items: center; justify-content: center; text-align: center; gap: 6px; min-height: 180px; border-radius: 14px; background: var(--surface-2); padding: 18px; }
+.herochart.locked svg { width: 28px; height: 28px; color: var(--muted); }
+.herochart.locked b { font-size: 16px; font-weight: 900; }
+.herochart.locked .muted { font-size: 13px; font-weight: 700; }
+.herodots { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 0 12px; }
+.heroarrow { width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--line); background: var(--surface); display: grid; place-items: center; cursor: pointer; color: var(--ink); }
+.heroarrow:hover { border-color: var(--brand); color: var(--brand); }
+.heroarrow svg { width: 16px; height: 16px; }
+.dotbtn { width: 8px; height: 8px; border-radius: 999px; border: 0; padding: 0; background: var(--line); cursor: pointer; transition: width 0.2s; }
+.dotbtn.on { width: 22px; background: var(--ink); }
+.clamp2 { -webkit-line-clamp: 2 !important; }
+.clamp3 { -webkit-line-clamp: 3 !important; }
+
+/* section heading with sort tabs */
+.sechead { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.sorts { gap: 4px; }
+.sorts a { display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px; border-radius: 10px; font-weight: 800; font-size: 13px; color: var(--muted); text-decoration: none; border: 2px solid transparent; }
+.sorts a svg { width: 14px; height: 14px; }
+.sorts a:hover { color: var(--ink); }
+.sorts a.on { color: var(--brand); background: var(--brand-soft); border-color: var(--brand); }
+
+/* grid of compact cards */
+.grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
+.qcard.compact { gap: 9px; padding: 14px; }
+.qcard.compact .qtitle { font-size: 17px; }
+.qcard.compact .yn .btn { min-height: 46px; font-size: 16px; }
+.qcard.compact .sourcechip { min-height: 32px; font-size: 13px; }
+.qcard.compact .headline b { font-size: 26px; }
+
+/* side column */
+.side-stats { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.side-stats .vnums { width: 100%; }
+.side-stats .statbtn { border: 2px solid var(--line); border-radius: 12px; padding: 8px 10px; background: transparent; }
+.side-stats .agents b { color: var(--brand); }
+.side-stats .vnums div:first-child b, .side-stats .statbtn b { color: var(--ink); }
+.side-explore ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; }
+.side-explore a { display: flex; justify-content: space-between; padding: 8px 6px; border-radius: 10px; color: var(--ink); text-decoration: none; font-weight: 800; font-size: 15px; }
+.side-explore a:hover, .side-explore a.on { background: var(--surface-2); }
+.side-promo { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.side-promo h3 { display: inline-flex; align-items: center; gap: 6px; font-size: 17px; }
+.side-promo h3 svg { width: 18px; height: 18px; color: var(--brand); }
+.side-promo p { font-size: 14px; font-weight: 700; }
+.side-promo.ask { flex-direction: row; gap: 12px; background: var(--gold-soft); border-color: var(--gold); }
+.side-promo.ask .mascot { width: 64px; height: 64px; flex: none; }
+.side-promo.ask > div { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+
+@media (min-width: 760px) {
+  .grid { grid-template-columns: 1fr 1fr; }
+  .hero-slide { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); padding: 22px; gap: 22px; align-items: center; }
+}
+@media (min-width: 1024px) {
+  .home { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 22px; align-items: start; }
+  .homeside { position: sticky; top: 76px; }
+  .herotitle { font-size: 28px; }
+}
+@media (max-width: 1023px) {
+  /* phones and tablets: the side column moves below the questions, minus the category list (the tabs cover it) */
+  .side-explore { display: none; }
+}
+.qcard.compact .qfoot { margin-top: auto; }
+/* Desktop: the top bar has Ask and For agents, so the phone-style tab bar goes away. */
+@media (min-width: 1024px) {
+  :root { --tabbar-h: 0px; }
+  .tabbar { display: none; }
+}
+/* Phones: the tab bar already has Ask, so the top bar keeps just the logo, search and the agents icon. */
+@media (max-width: 759px) {
+  .askbtn { display: none; }
+  .topbar { gap: 8px; }
+  .sorts { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
+  .sorts a { flex: none; }
+}
+@media (max-width: 759px) {
+  .search { flex: 1 1 0; min-width: 0; }
+  .topbar .pill .hide-sm { display: none; }
+  .wordmark .greek { display: none; }
+}

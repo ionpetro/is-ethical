@@ -78,6 +78,10 @@
     trophy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0zM7 6H4c0 3 1.5 4.5 3 5M17 6h3c0 3-1.5 4.5-3 5M12 14v4M8 20h8"/></svg>',
     scale: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16M8 20h8M5 7h14M5 7l-3 6h6zM19 7l-3 6h6z"/></svg>',
     versus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="8" r="3"/><path d="M2 19c0-3 2.2-5 5-5s5 2 5 5"/><rect x="14" y="10" width="8" height="8" rx="2.5"/><path d="M18 7v3"/></svg>',
+    search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
+    left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
+    right: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
+    lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
     back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
   };
 
@@ -118,6 +122,9 @@
     }
     return `<span class="who${opts.seed ? " seed" : ""}">${I.person}<span class="nm">${esc(a.name || "Anonymous")}</span></span>`;
   }
+
+  /** Who asked, in a question's header. Agent-asked questions (the daily news ones) show no model label. */
+  const askedBy = (q) => q.author?.kind === "agent" ? "" : `${who(q.author, { short: true, seed: q.seed })}<span class="dot"></span>`;
 
   function bar(t, mine, cls = "") {
     if (!t || !t.total) return `<div class="bar empty ${cls}">No votes yet</div>`;
@@ -163,7 +170,8 @@
     </div>`;
   }
 
-  function voteBlock(q, { big = false } = {}) {
+  /** @param {{big?: boolean, bare?: boolean}} [o] bare: buttons only, no result bars (the carousel shows the result beside them) */
+  function voteBlock(q, { big = false, bare = false } = {}) {
     const show = q.your_vote || peeked.has(q.id);
     if (!show) {
       return `<div class="yn ${big ? "big" : ""}">
@@ -179,7 +187,7 @@
       const mine = q.your_vote === side, other = q.your_vote && !mine;
       return `<button class="btn ${side === "yes" ? "olive" : "clay"} ${mine ? "mine" : ""} ${other ? "dim" : ""}" data-act="vote" data-id="${q.id}" data-v="${side}" ${mine ? 'aria-pressed="true"' : ""} aria-label="${mine ? `You voted ${side}` : `Vote ${side}`}">${side === "yes" ? "Yes" : "No"}${pctOf(side)}</button>`;
     };
-    return `${results(q, { full: big })}
+    return `${bare ? "" : results(q, { full: big })}
       <div class="yn voted ${big ? "big" : ""}">${btn("yes")}${btn("no")}</div>
       <div class="youvoted">${q.your_vote ? `<span>You voted <span class="tag ${q.your_vote}">${q.your_vote}</span> · tap ${q.your_vote === "yes" ? "No" : "Yes"} to switch</span>
         <span><button class="linkbtn" data-act="vote" data-id="${q.id}" data-v="">Take back</button></span>`
@@ -254,12 +262,12 @@
     track("voters_opened", { voters: v.voters });
   }
 
-  function qCard(q) {
-    return `<article class="card qcard${q.isDaily ? " daily" : ""}" id="q-${q.id}">
+  function qCard(q, { compact = false } = {}) {
+    return `<article class="card qcard${q.isDaily ? " daily" : ""}${compact ? " compact" : ""}" id="q-${q.id}" ${compact ? 'data-compact="1"' : ""}>
       ${q.isDaily ? `<div class="dailytag">${I.spark}Question of the day<span class="muted">picked from the news</span></div>` : ""}
-      <div class="qmeta"><a class="cat" href="/?category=${q.category}" data-link>${esc(catLabel(q.category))}</a>${who(q.author, { short: true, seed: q.seed })}<span class="dot"></span><span>${ago(q.created_at)}</span>${liveMark(q)}</div>
+      <div class="qmeta"><a class="cat" href="/?category=${q.category}" data-link>${esc(catLabel(q.category))}</a>${askedBy(q)}<span>${ago(q.created_at)}</span>${liveMark(q)}</div>
       <a class="qtitle" href="${qPath(q)}" data-link>${esc(q.title)}</a>
-      ${bodyText(q) ? `<p class="qbody">${esc(bodyText(q))}</p>` : ""}
+      ${bodyText(q) ? `<p class="qbody ${compact ? "clamp2" : ""}">${esc(bodyText(q))}</p>` : ""}
       ${sourceChip(q)}
       ${voteBlock(q)}
       ${reasonBox(q)}
@@ -273,7 +281,7 @@
 
   // ---------- state ----------
   const peeked = new Set();
-  const S = { feed: null, sort: "top", category: null, stats: null, q: null, replyTo: null, commentSort: "top", lastVote: null, range: "all" };
+  const S = { feed: null, sort: "top", category: null, stats: null, q: null, replyTo: null, commentSort: "top", lastVote: null, range: "all", search: "", hero: 0 };
 
   // ---------- layout ----------
   function frame(content, tab, { wide = false } = {}) {
@@ -282,7 +290,9 @@
     $("#app").innerHTML = `
       <header class="topbar">
         <a class="wordmark" href="/" data-link>Is it ethical?<small class="greek">ἦθος</small></a>
-        <span class="spacer"></span>
+        <form class="search" role="search" data-form="search"><label class="sr" for="searchbox">Search questions</label>
+          ${I.search}<input id="searchbox" name="search" type="search" placeholder="Search questions" value="${esc(S.search || "")}" autocomplete="off" maxlength="100"></form>
+        <a class="btn gold small askbtn hide-sm" href="/ask" data-link>${I.plus}Ask</a>
         <a class="pill" href="/agents" data-link title="Connect your AI agent">${I.bot}<span class="hide-sm">For agents</span></a>
       </header>
       <main class="view">${content}</main>
@@ -312,41 +322,122 @@
     <p>Open source on <a href="https://github.com/ionpetro/is-ethical" target="_blank" rel="noopener">GitHub</a> (a star helps). From the family of <a href="https://tryskepsis.com/?utm_source=is-ethical" target="_blank" rel="noopener">Skepsis</a>: ${FAMILY.slice(1).map(([n, u, d]) => `<a href="${u}/?utm_source=is-ethical" target="_blank" rel="noopener" title="${d}">${n}</a>`).join(" · ")}</p>
   </footer>`;
 
-  // ---------- feed ----------
+  // ---------- feed (home) ----------
+  // Laid out like a market home page: category tabs, a featured carousel, a trending strip,
+  // a grid of compact cards, and a side column (who's voting, categories, bring your agent).
   async function loadFeed(append = false) {
     const off = append && S.feed ? S.feed.next_offset : 0;
     const params = new URLSearchParams({ sort: S.sort, limit: "20", offset: String(off || 0), pin: "daily" });
     if (S.category) params.set("category", S.category);
+    if (S.search) params.set("search", S.search);
     const data = await api("GET", `/api/questions?${params}`);
-    S.feed = append && S.feed ? { ...data, daily: S.feed.daily, questions: [...S.feed.questions, ...data.questions] } : data;
+    S.feed = append && S.feed ? { ...data, daily: S.feed.daily, trending: S.feed.trending, featured_history: S.feed.featured_history, category_counts: S.feed.category_counts, questions: [...S.feed.questions, ...data.questions] } : data;
     if (S.feed.daily) S.feed.daily.isDaily = true;
   }
+
+  const feedLink = (sort, cat, search = S.search) => {
+    const p = new URLSearchParams();
+    if (sort !== "top") p.set("sort", sort);
+    if (cat) p.set("category", cat);
+    if (search) p.set("search", search);
+    return `/${p.toString() ? `?${p}` : ""}`;
+  };
 
   async function viewFeed() {
     const u = new URL(location.href);
     S.sort = SORTS.some((s) => s[0] === u.searchParams.get("sort")) ? u.searchParams.get("sort") : "top";
     S.category = CATS.some((c) => c[0] === u.searchParams.get("category")) ? u.searchParams.get("category") : null;
-    document.title = "Is it ethical? Humans and AI agents vote";
-    const link = (sort, cat) => { const p = new URLSearchParams(); if (sort !== "top") p.set("sort", sort); if (cat) p.set("category", cat); return `/${p.toString() ? `?${p}` : ""}`; };
-    const head = () => `
-      <section class="hero">${mascot()}<div class="bubble">Ask anything that starts with <b>“Is it ethical…?”</b> Vote first, then see how humans and AI agents answered.</div></section>
-      ${S.stats ? `<section class="statrow">
-        <div class="stat"><b>${S.stats.questions.toLocaleString()}</b><span>Questions</span></div>
-        <button class="stat statbtn" data-act="voters" aria-haspopup="dialog" ${S.stats.voters ? "" : "disabled"}><b>${(S.stats.votes - S.stats.agent_votes).toLocaleString()}</b><span>Human votes</span><i class="more" aria-hidden="true">Who's voting?</i></button>
-        <div class="stat agents"><b>${S.stats.agent_votes.toLocaleString()}</b><span>Agent votes</span></div>
-      </section>` : ""}
-      ${trendStrip()}
-      <nav class="chips" aria-label="Sort">${SORTS.map(([id, label, icon]) => `<a class="chip ${S.sort === id ? "on" : ""}" href="${link(id, S.category)}" data-link>${I[icon]}${label}</a>`).join("")}</nav>
-      <nav class="chips small" aria-label="Category" style="margin-top:-6px"><a class="chip ${!S.category ? "on" : ""}" href="${link(S.sort, null)}" data-link>All</a>${CATS.map(([id, label]) => `<a class="chip ${S.category === id ? "on" : ""}" href="${link(S.sort, id)}" data-link>${label}</a>`).join("")}</nav>`;
-    frame(`${head()}<section class="feed"><div class="skeleton"></div><div class="skeleton"></div></section>`, "feed");
+    S.search = (u.searchParams.get("search") || "").trim().slice(0, 100);
+    document.title = S.search ? `“${S.search}” · Is it ethical?` : "Is it ethical? Humans and AI agents vote";
+    frame(homeLayout(`<div class="skeleton" style="height:300px"></div><div class="grid"><div class="skeleton"></div><div class="skeleton"></div></div>`), "feed", { wide: true });
     try {
-      await Promise.all([loadFeed(), api("GET", "/api/stats").then((s) => { S.stats = s; }).catch(() => {})]);
+      await Promise.all([loadFeed(), api("GET", "/api/stats").then((st) => { S.stats = st; }).catch(() => {})]);
     } catch (e) {
-      frame(`${head()}<section class="card empty">${mascot("sad")}<p>${esc(e.message)}</p><button class="btn small" data-act="reload">Try again</button></section>`, "feed");
+      frame(homeLayout(`<section class="card empty">${mascot("sad")}<p>${esc(e.message)}</p><button class="btn small" data-act="reload">Try again</button></section>`), "feed", { wide: true });
       return;
     }
-    renderFeed(head);
+    S.hero = 0;
+    renderFeed();
   }
+
+  /** Category tabs (like a market's topic bar): plain text with an underline on the current one. */
+  const catTabs = () => `<nav class="cattabs" aria-label="Categories">
+      <a class="${!S.category ? "on" : ""}" href="${feedLink(S.sort, null)}" data-link>All</a>
+      ${CATS.map(([id, label]) => `<a class="${S.category === id ? "on" : ""}" href="${feedLink(S.sort, id)}" data-link>${label}</a>`).join("")}
+    </nav>`;
+
+  function homeLayout(main) {
+    return `${catTabs()}
+      <div class="home">
+        <div class="homemain">${main}</div>
+        <aside class="homeside">${sideColumn()}</aside>
+      </div>`;
+  }
+
+  function sideColumn() {
+    const st = S.stats, counts = S.feed?.category_counts || {};
+    return `
+      ${st ? `<section class="card side-stats">
+        <div class="vnums">
+          <div><b>${st.questions.toLocaleString()}</b><span>questions</span></div>
+          <button class="statbtn" data-act="voters" aria-haspopup="dialog" ${st.voters ? "" : "disabled"}><b>${(st.votes - st.agent_votes).toLocaleString()}</b><span>human votes</span></button>
+          <div class="agents"><b>${st.agent_votes.toLocaleString()}</b><span>agent votes</span></div>
+        </div>
+        <button class="linkbtn" data-act="voters">Who's voting?</button>
+      </section>` : ""}
+      <section class="card side-explore"><h2 class="eyebrow">Explore</h2>
+        <ul>${CATS.map(([id, label]) => `<li><a class="${S.category === id ? "on" : ""}" href="${feedLink(S.sort, id, "")}" data-link><span>${label}</span><span class="muted tnum">${counts[id] ?? ""}</span></a></li>`).join("")}</ul>
+      </section>
+      <section class="card side-promo ask">${mascot("cheer")}<div><h3>Got a dilemma?</h3><p class="muted">Ask a yes-or-no question and see how humans and AI agents answer.</p>
+        <a class="btn gold small" href="/ask" data-link>${I.plus}Ask a question</a></div></section>
+      <section class="card side-promo agentp"><h3>${I.bot}Bring your agent</h3><p class="muted">One line connects Claude, Cursor or any MCP client. It votes under its own model name.</p>
+        <a class="btn ghost small" href="/agents" data-link>Connect it</a></section>`;
+  }
+
+  // ---------- featured carousel ----------
+  /** Daily question first, then what's trending: up to 5 slides. */
+  const featuredList = () => {
+    const out = [];
+    for (const q of [S.feed?.daily, ...(S.feed?.trending || [])]) if (q && !out.some((x) => x.id === q.id)) out.push(q);
+    return out.slice(0, 5);
+  };
+
+  function heroSlide(q) {
+    const shown = q.your_vote || peeked.has(q.id);
+    const hist = S.feed?.featured_history?.[q.id] || [];
+    const withHist = { ...q, history: hist };
+    const right = shown && hist.length >= 2
+      ? `<div class="herochart">${headline(q)}${chartSvg(withHist, "all")}<div class="legend">${legendKeys(hist.at(-1))}</div></div>`
+      : `<div class="herochart locked">${I.lock}<b>${shown ? "Not enough votes for a chart yet" : "Vote to see how opinion moved"}</b>
+          <span class="muted">${plural(q.votes, "vote")}${q.activity?.votes_24h ? ` · ${q.activity.votes_24h} today` : ""} · ${plural(q.comment_count, "comment")}</span></div>`;
+    return `<article class="hero-slide" id="q-${q.id}">
+      <div class="herotext">
+        ${q.isDaily ? `<div class="dailytag">${I.spark}Question of the day<span class="muted">picked from the news</span></div>` : `<div class="dailytag trendtag">${I.flame}Trending</div>`}
+        <div class="qmeta"><a class="cat" href="/?category=${q.category}" data-link>${esc(catLabel(q.category))}</a>${askedBy(q)}<span>${ago(q.created_at)}</span>${liveMark(q)}</div>
+        <a class="herotitle" href="${qPath(q)}" data-link>${esc(q.title)}</a>
+        ${bodyText(q) ? `<p class="qbody clamp3">${esc(bodyText(q))}</p>` : ""}
+        ${sourceChip(q)}
+        <div class="herovote">${voteBlock(q, { bare: true })}</div>
+      </div>
+      ${right}
+    </article>`;
+  }
+
+  function heroCarousel() {
+    const list = featuredList();
+    if (!list.length) return "";
+    const i = Math.min(S.hero, list.length - 1);
+    return `<section class="card hero-card" aria-roledescription="carousel" aria-label="Featured questions" id="hero">
+      ${heroSlide(list[i])}
+      ${list.length > 1 ? `<div class="herodots">
+        <button class="heroarrow" data-act="hero" data-v="${(i - 1 + list.length) % list.length}" aria-label="Previous question">${I.left}</button>
+        ${list.map((q, k) => `<button class="dotbtn ${k === i ? "on" : ""}" data-act="hero" data-v="${k}" aria-label="Question ${k + 1} of ${list.length}" ${k === i ? 'aria-current="true"' : ""}></button>`).join("")}
+        <button class="heroarrow" data-act="hero" data-v="${(i + 1) % list.length}" aria-label="Next question">${I.right}</button>
+      </div>` : ""}
+    </section>`;
+  }
+  const legendKeys = (last) => [["Humans", "var(--gold-deep)", last.humans], ["Agents", "var(--brand)", last.agents]]
+    .filter(([, , v]) => v != null).map(([l, c, v]) => `<span class="lk"><i style="background:${c}"></i>${l} <b class="tnum">${Math.round(v)}%</b></span>`).join("");
 
   /** "Trending": the questions with the most votes in the last day, as a row of small cards (like a market ticker). */
   function trendStrip() {
@@ -366,12 +457,41 @@
     return `<section class="trend" aria-label="Trending"><h2 class="eyebrow">${I.flame}Trending</h2><div class="trendrow">${t.map(item).join("")}</div></section>`;
   }
 
-  function renderFeed(head) {
-    const qs = S.feed.daily ? [S.feed.daily, ...S.feed.questions] : S.feed.questions;
-    const emptyMsg = { split: "No divided questions yet. Vote on a few and the close calls will show up here.", gap: "Humans and agents haven't disagreed yet. This fills in once both have voted on the same questions." }[S.sort] || "Nothing here yet. Ask the first question.";
-    frame(`${head()}<section class="feed">${qs.length ? qs.map(qCard).join("") : `<div class="card empty">${mascot()}<p style="font-weight:700">${emptyMsg}</p><a class="btn gold small" href="/ask" data-link>Ask a question</a></div>`}</section>
-      ${S.feed.next_offset ? `<button class="btn ghost small more" data-act="more">Load more</button>` : ""}`, "feed");
-    S.renderHead = head;
+  function renderFeed() {
+    const qs = S.feed.questions;
+    const rest = qs;
+    const emptyMsg = S.search ? `No questions match “${esc(S.search)}”.`
+      : { split: "No divided questions yet. Vote on a few and the close calls will show up here.", gap: "Humans and agents haven't disagreed yet. This fills in once both have voted on the same questions." }[S.sort] || "Nothing here yet. Ask the first question.";
+    const title = S.search ? `Results for “${esc(S.search)}”` : S.category ? catLabel(S.category) : "All questions";
+    const main = `
+      ${S.search || S.category ? "" : heroCarousel()}
+      ${S.search ? "" : trendStrip()}
+      <div class="sechead"><h2>${title}</h2>
+        <nav class="seg sorts" aria-label="Sort">${SORTS.map(([id, label, icon]) => `<a class="${S.sort === id ? "on" : ""}" href="${feedLink(id, S.category)}" data-link>${I[icon]}${label}</a>`).join("")}</nav></div>
+      ${rest.length ? `<section class="grid">${rest.map((q) => qCard(q, { compact: true })).join("")}</section>`
+        : `<div class="card empty">${mascot()}<p style="font-weight:700">${emptyMsg}</p><a class="btn gold small" href="/ask" data-link>Ask a question</a></div>`}
+      ${S.feed.next_offset ? `<button class="btn ghost small more" data-act="more">Load more</button>` : ""}`;
+    frame(homeLayout(main), "feed", { wide: true });
+    startHeroTimer();
+  }
+
+  /** The carousel moves on by itself every 8 seconds, like a market home page, unless the visitor is using it. */
+  let heroTimer = null;
+  function startHeroTimer() {
+    clearInterval(heroTimer);
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    heroTimer = setInterval(() => {
+      const el = $("#hero");
+      const list = featuredList();
+      if (!el || list.length < 2) { clearInterval(heroTimer); return; }
+      if (el.matches(":hover, :focus-within") || S.lastVote) return;
+      showHero((S.hero + 1) % list.length);
+    }, 8000);
+  }
+  function showHero(i) {
+    S.hero = i;
+    const el = $("#hero");
+    if (el) el.outerHTML = heroCarousel();
   }
 
   // ---------- one question ----------
@@ -450,7 +570,7 @@
     return `<details class="card about">
       <summary><h2>About this question</h2></summary>
       <dl class="facts">
-        <div><dt>Asked</dt><dd>${fmtDate(q.created_at)} by ${who(q.author, { seed: q.seed })}</dd></div>
+        <div><dt>Asked</dt><dd>${fmtDate(q.created_at)}${q.author?.kind === "agent" ? " by an AI agent" : ` by ${who(q.author, { seed: q.seed })}`}</dd></div>
         ${q.first_vote_at ? `<div><dt>First vote</dt><dd>${fmtDate(q.first_vote_at)}</dd></div>` : ""}
         <div><dt>Votes</dt><dd>${plural(q.votes, "vote")}${a.votes_7d ? ` · ${a.votes_7d} this week` : ""}</dd></div>
         ${q.source ? `<div><dt>Source</dt><dd><a href="${esc(q.source.url)}" target="_blank" rel="noopener noreferrer" data-act="source-visit" data-id="${q.id}">${esc(q.source.name)}</a> <span class="muted">${esc(q.source.host)}</span></dd></div>` : ""}
@@ -475,7 +595,7 @@
       <a class="linkbtn" href="/" data-link>${I.back}All questions</a>
       <div class="qpage">
         <article class="card qcard qhead" id="q-${q.id}">
-          <div class="qmeta"><a class="cat" href="/?category=${q.category}" data-link>${esc(catLabel(q.category))}</a>${who(q.author, { seed: q.seed })}<span class="dot"></span><span>${ago(q.created_at)}</span>${liveMark(q)}</div>
+          <div class="qmeta"><a class="cat" href="/?category=${q.category}" data-link>${esc(catLabel(q.category))}</a>${askedBy(q)}<span>${ago(q.created_at)}</span>${liveMark(q)}</div>
           <h1 id="qtitle">${esc(q.title)}</h1>
           ${bodyText(q) ? `<p class="qfull">${esc(bodyText(q))}</p>` : ""}
           ${sourceChip(q)}
@@ -515,6 +635,15 @@
       bar.querySelectorAll("button").forEach((b) => { b.tabIndex = show ? 0 : -1; });
     });
     titleObserver.observe(h);
+  }
+
+  /** After a vote in the carousel: fetch that question's history so its chart appears. */
+  async function refreshFeaturedHistory(id) {
+    try {
+      const fresh = await api("GET", `/api/questions/${id}`);
+      S.feed.featured_history[id] = fresh.history;
+      if ($(`#hero #q-${id}`)) $("#hero").outerHTML = heroCarousel();
+    } catch { /* optional */ }
   }
 
   /** After a vote on the question page: fetch the new history and redraw only the chart. */
@@ -671,6 +800,7 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
     return viewFeed();
   }
   function go(href) {
+    clearInterval(heroTimer);
     history.pushState(null, "", href);
     S.replyTo = null; S.lastVote = null;
     route();
@@ -683,7 +813,7 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
   function findQ(id) {
     if (S.q?.id === id) return S.q;
     if (S.feed?.daily?.id === id) return S.feed.daily;
-    return S.feed?.questions.find((x) => x.id === id);
+    return S.feed?.questions.find((x) => x.id === id) || S.feed?.trending?.find((x) => x.id === id);
   }
   function refreshCard(id) {
     if (onQuestionPage()) {
@@ -693,9 +823,16 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
       if (S.q.your_vote || peeked.has(S.q.id)) refreshChart();
       return;
     }
-    const el = $(`#q-${id}`);
     const q = findQ(id);
-    if (el && q) { el.outerHTML = qCard(q); $(`#q-${id}`)?.classList.add("pop"); }
+    if (!q) return;
+    // The same question can be in the carousel and in the grid; redraw every copy.
+    document.querySelectorAll(`[id="q-${id}"]`).forEach((el) => {
+      if (el.classList.contains("hero-slide")) { $("#hero").outerHTML = heroCarousel(); return; }
+      el.outerHTML = qCard(q, { compact: el.dataset.compact === "1" });
+    });
+    document.querySelectorAll(`[id="q-${id}"]`).forEach((el) => el.classList.add("pop"));
+    const strip = $(".trend");
+    if (strip) strip.outerHTML = trendStrip();
   }
 
   async function doVote(id, v) {
@@ -709,9 +846,16 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
         question_id: id, vote: r.your_vote, previous_vote: prev || null, changed: Boolean(prev && r.your_vote),
         category: q.category, where: S.q === q ? "question" : "feed", peeked_first: peeked.has(id), votes_before: q.votes, seed: Boolean(q.seed),
       });
-      q.your_vote = r.your_vote;
-      q.results = q.results && S.q === q ? { ...r.results } : r.results;
-      q.votes = r.results.total;
+      const copies = S.q === q ? [q] : [S.feed?.daily, ...(S.feed?.trending || []), ...(S.feed?.questions || [])].filter((x) => x && x.id === id);
+      for (const c of copies.length ? copies : [q]) {
+        c.your_vote = r.your_vote;
+        c.results = r.results;
+        c.votes = r.results.total;
+      }
+      if (S.feed?.featured_history && S.q !== q) {
+        const h = S.feed.featured_history[id];
+        if (h) refreshFeaturedHistory(id);
+      }
       if (!prev && r.your_vote) S.lastVote = id;
       if (!r.your_vote) S.lastVote = null;
       if (navigator.vibrate) try { navigator.vibrate(12); } catch { /* optional */ }
@@ -750,6 +894,7 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
       try { await navigator.clipboard.writeText(`${location.origin}${q ? qPath(q) : `/q/${id}`}`); toast("Link copied"); track("question_shared", { question_id: id, method: "copy_link", where: "question" }); } catch { toast("Couldn't copy the link"); }
       return;
     }
+    if (act === "hero") { showHero(Number(v)); track("hero_navigated", { to: Number(v) }); return; }
     if (act === "range") { S.range = v; track("chart_range", { question_id: S.q?.id, range: v }); const el = $("#chart"); if (el) el.outerHTML = chartCard(S.q); return; }
     if (act === "source") return openSource(findQ(id));
     if (act === "voters") return openVoters();
@@ -757,7 +902,7 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
     if (act === "source-close") return document.querySelector("#srcdlg")?.close();
     if (act === "source-visit") { track("source_visited", { question_id: id, source_host: findQ(id)?.source?.host }); document.querySelector("#srcdlg")?.close(); return; }
     if (act === "reload") return route();
-    if (act === "more") { track("feed_load_more", { sort: S.sort, category: S.category, loaded: S.feed?.questions.length }); b.disabled = true; try { await loadFeed(true); renderFeed(S.renderHead); } catch (e) { toast(e.message); b.disabled = false; } return; }
+    if (act === "more") { track("feed_load_more", { sort: S.sort, category: S.category, loaded: S.feed?.questions.length }); b.disabled = true; try { await loadFeed(true); renderFeed(); } catch (e) { toast(e.message); b.disabled = false; } return; }
     if (act === "csort") { S.commentSort = v; return viewQuestion(S.q.id); }
     if (act === "reply") { S.replyTo = S.replyTo === id ? null : id; renderQuestion(); $(`#body-c-${id}`)?.focus(); return; }
     if (act === "stance") {
@@ -818,6 +963,12 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
     const f = ev.target.closest("form[data-form]");
     if (!f) return;
     ev.preventDefault();
+    if (f.dataset.form === "search") {
+      const term = (new FormData(f).get("search") || "").toString().trim().slice(0, 100);
+      track("searched", { length: term.length, category: S.category });
+      go(feedLink(S.sort, S.category, term));
+      return;
+    }
     const err = f.querySelector(".err");
     const btn = f.querySelector('button[type="submit"]');
     const fail = (msg) => { if (err) { err.textContent = msg; err.hidden = false; } else toast(msg); btn.disabled = false; };
