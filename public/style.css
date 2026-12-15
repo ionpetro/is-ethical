@@ -522,3 +522,7 @@ table.board td.m { font-family: var(--font-mono); font-weight: 600; font-size: 1
   .topbar .pill .hide-sm { display: none; }
   .wordmark .greek { display: none; }
 }
+/* Featured card: tags and title across the full width, then text + vote beside the chart. */
+.herohead { display: flex; flex-direction: column; gap: 10px; grid-column: 1 / -1; }
+@media (min-width: 760px) { .hero-slide { align-items: start; row-gap: 14px; } .herochart.locked { min-height: 100%; } }
+.herotitle { text-wrap: pretty; }

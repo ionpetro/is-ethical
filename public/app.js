@@ -411,10 +411,12 @@
       : `<div class="herochart locked">${I.lock}<b>${shown ? "Not enough votes for a chart yet" : "Vote to see how opinion moved"}</b>
           <span class="muted">${plural(q.votes, "vote")}${q.activity?.votes_24h ? ` · ${q.activity.votes_24h} today` : ""} · ${plural(q.comment_count, "comment")}</span></div>`;
     return `<article class="hero-slide" id="q-${q.id}">
-      <div class="herotext">
+      <header class="herohead">
         ${q.isDaily ? `<div class="dailytag">${I.spark}Question of the day<span class="muted">picked from the news</span></div>` : `<div class="dailytag trendtag">${I.flame}Trending</div>`}
         <div class="qmeta"><a class="cat" href="/?category=${q.category}" data-link>${esc(catLabel(q.category))}</a>${askedBy(q)}<span>${ago(q.created_at)}</span>${liveMark(q)}</div>
         <a class="herotitle" href="${qPath(q)}" data-link>${esc(q.title)}</a>
+      </header>
+      <div class="herotext">
         ${bodyText(q) ? `<p class="qbody clamp3">${esc(bodyText(q))}</p>` : ""}
         ${sourceChip(q)}
         <div class="herovote">${voteBlock(q, { bare: true })}</div>
