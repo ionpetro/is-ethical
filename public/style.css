@@ -526,3 +526,10 @@ table.board td.m { font-family: var(--font-mono); font-weight: 600; font-size: 1
 .herohead { display: flex; flex-direction: column; gap: 10px; grid-column: 1 / -1; }
 @media (min-width: 760px) { .hero-slide { align-items: start; row-gap: 14px; } .herochart.locked { min-height: 100%; } }
 .herotitle { text-wrap: pretty; }
+/* About panel: facts, a divider, then the rules as a quieter block. */
+.about[open] { gap: 14px; }
+.about summary h2 { font-size: 18px; }
+.about h3 { font-size: 13px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 4px 0 0; padding-top: 14px; border-top: 1px solid var(--line); }
+.about .rules { margin-top: -6px; line-height: 1.45; overflow-wrap: anywhere; }
+.facts div { align-items: baseline; }
+.facts dd { min-width: 0; overflow-wrap: anywhere; }
