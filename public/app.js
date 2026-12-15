@@ -181,7 +181,20 @@
   const flag = (cc) => (/^[A-Z]{2}$/.test(cc) ? `<img class="flag" src="/flags/${cc.toLowerCase()}.svg" alt="" width="20" height="15" loading="lazy" onerror="this.remove()">` : "");
   const countryName = (cc) => { try { return new Intl.DisplayNames(["en"], { type: "region" }).of(cc); } catch { return cc; } };
 
-  /** Public totals about human voters (from /api/stats). Countries with few voters are already merged into "other" by the API. */
+  /** Countries with fewer voters than this show only their flag, with no bar or count. */
+  const FLAG_ONLY_BELOW = 3;
+  /** "Where from": a bar per bigger country, then one row of flags for the small ones, then voters with no known country. */
+  function whereFrom(byCountry, bar) {
+    const big = byCountry.filter((c) => c.country && c.voters >= FLAG_ONLY_BELOW);
+    const small = byCountry.filter((c) => c.country && c.voters < FLAG_ONLY_BELOW);
+    const unknown = byCountry.find((c) => !c.country);
+    const max = Math.max(1, ...byCountry.map((c) => c.voters));
+    return big.map((c) => bar(`${flag(c.country)} ${esc(countryName(c.country))}`, c.voters, max)).join("")
+      + (small.length ? `<div class="vflags" role="list" aria-label="Also from">${small.map((c) => `<span role="listitem" title="${esc(countryName(c.country))}">${flag(c.country).replace('alt=""', `alt="${esc(countryName(c.country))}"`)}</span>`).join("")}</div>` : "")
+      + (unknown ? bar("Unknown", unknown.voters, max) : "");
+  }
+
+  /** Public totals about human voters (from /api/stats). */
   function openVoters() {
     const v = S.stats?.voters;
     if (!v) return;
@@ -197,8 +210,8 @@
       </div>
       <p>${v.votes.toLocaleString()} human votes from ${plural(v.voters, "device")}.${v.voters > 10 ? ` The 10 most active cast <b>${v.top10_share}%</b> of them.` : ""}</p>
       <section><h3>Votes per device</h3>${v.by_votes.map((b) => bar(b.label, b.voters, max)).join("")}</section>
-      ${v.by_country.length ? `<section><h3>Where from</h3>${v.by_country.map((c) => bar(c.country ? `${flag(c.country)} ${esc(countryName(c.country))}` : "Unknown", c.voters, Math.max(...v.by_country.map((x) => x.voters)))).join("")}</section>` : ""}
-      <p class="muted small">Each browser gets a random key, so one person on a phone and a laptop counts twice. Countries with fewer than 3 voters are grouped as "other". No one's votes are shown individually.</p>
+      ${v.by_country.length ? `<section><h3>Where from</h3>${whereFrom(v.by_country, bar)}</section>` : ""}
+      <p class="muted small">Each browser gets a random key, so one person on a phone and a laptop counts twice. Countries with fewer than ${FLAG_ONLY_BELOW} voters show only their flag. No one's votes are shown individually.</p>
       <button class="btn ghost small" data-act="voters-close">Close</button>
     </dialog>`);
     const d = document.querySelector("#votersdlg");
