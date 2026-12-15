@@ -8,7 +8,7 @@ import { handle, ogResponse } from "./lib/http.js";
 const PORT = Number(process.env.PORT || 3000);
 const ROOT = new URL("./public/", import.meta.url).pathname;
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json", ".txt": "text/plain; charset=utf-8", ".json": "application/json" };
-const SPA = /^\/($|q\/[a-z0-9]+$|ask$|agents$|about$)/;
+const SPA = /^\/($|q\/[a-z0-9]+(\/[a-z0-9-]+)?$|ask$|agents$|about$)/;
 const DYNAMIC = /^\/(analytics\.js$|api(\/|$)|mcp$|llms\.txt$|openapi\.json$|skill\.md$|SKILL\.md$|sitemap\.xml$|index\.md$|\.well-known\/|q\/[a-z0-9]+\.md$)/;
 
 createServer(async (req, res) => {
@@ -21,7 +21,7 @@ createServer(async (req, res) => {
       return;
     }
     const md = /text\/markdown/.test(req.headers.accept || "");
-    if (DYNAMIC.test(path) || (md && SPA.test(path)) || /^\/q\/[a-z0-9]+$/.test(path)) {
+    if (DYNAMIC.test(path) || (md && SPA.test(path)) || /^\/q\/[a-z0-9]+(\/[a-z0-9-]+)?$/.test(path)) {
       let body = "";
       for await (const c of req) body += c;
       const out = await handle({ method: req.method, url: req.url, headers: req.headers, body, ip: req.socket.remoteAddress });

@@ -340,3 +340,85 @@ table.board td.m { font-family: var(--font-mono); font-weight: 600; font-size: 1
   .statbtn .more { display: none; }
   .statbtn b { text-decoration: underline dotted var(--brand); text-underline-offset: 3px; }
 }
+
+/* ---------- market-style results (big number, numbers on the buttons, movement) ---------- */
+.headline { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-weight: 800; color: var(--muted); font-size: 14px; }
+.headline b { font-size: 30px; font-weight: 900; line-height: 1; letter-spacing: -0.02em; }
+.headline.big b { font-size: 40px; }
+.headline b.yes { color: var(--olive); }
+.headline b.no { color: var(--clay); }
+.headline .grow { flex: 1; }
+.delta { font-size: 13px; font-weight: 900; padding: 2px 8px; border-radius: 999px; }
+.delta.up { color: var(--olive-deep); background: var(--olive-soft); }
+.delta.down { color: var(--clay-deep); background: var(--clay-soft); }
+.yn.voted .btn { display: inline-flex; justify-content: center; align-items: baseline; gap: 10px; min-height: 48px; font-size: 16px; }
+.yn.voted.big .btn { min-height: 56px; font-size: 18px; }
+.yn.voted .btn .pct { font-size: 1.15em; font-weight: 900; opacity: 0.95; }
+.yn.voted .btn.dim { --b: var(--surface-2); --bd: var(--line); --fg: var(--muted); }
+.yn.voted .btn.mine { outline: 3px solid color-mix(in srgb, var(--b) 35%, transparent); outline-offset: 2px; }
+.live { display: inline-flex; align-items: center; gap: 5px; color: var(--clay); font-weight: 900; font-size: 12px; }
+.live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--clay); animation: pulse 1.8s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.35; } }
+
+/* ---------- trending strip ---------- */
+.trend { display: flex; flex-direction: column; gap: 8px; }
+.trend .eyebrow { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+.trend .eyebrow svg { width: 14px; height: 14px; color: var(--flame); }
+.trendrow { display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; padding: 2px 2px 8px; margin: 0 -2px; scroll-snap-type: x proximity; }
+.trendrow::-webkit-scrollbar { display: none; }
+.tcard {
+  flex: 0 0 210px; scroll-snap-align: start; display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
+  padding: 12px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow);
+  color: var(--ink); text-decoration: none; min-height: 104px;
+}
+.tcard:hover { border-color: var(--brand); }
+.tcard .tt { font-weight: 800; font-size: 14px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.tcard .tm { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 13px; }
+.tcard .tm b.yes { color: var(--olive); }
+.tcard .tm b.no { color: var(--clay); }
+.tcard .tm b.muted { font-weight: 800; }
+
+/* ---------- question page: chart, details, sticky title bar, two columns on desktop ---------- */
+.qpage { display: flex; flex-direction: column; gap: 16px; }
+.qvote { display: flex; flex-direction: column; gap: 10px; }
+.chartcard { display: flex; flex-direction: column; gap: 10px; }
+.chartcard .seg button { padding: 4px 10px; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; font-size: 13px; font-weight: 800; }
+.legend .lk { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 12px; height: 4px; border-radius: 2px; display: inline-block; }
+.chart { width: 100%; height: auto; display: block; }
+.chart path { fill: none; stroke-width: 2.5; stroke-linejoin: round; }
+.chart .grid line { stroke: var(--line); stroke-width: 1; }
+.chart .grid line.mid { stroke-dasharray: 4 4; stroke: var(--muted); opacity: 0.5; }
+.chart text { fill: var(--muted); font-size: 11px; font-weight: 700; font-family: var(--font-ui); }
+.chartempty { padding: 30px 0; text-align: center; font-weight: 700; }
+.about summary { cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between; }
+.about summary::-webkit-details-marker { display: none; }
+.about summary::after { content: "›"; font-size: 24px; font-weight: 900; color: var(--muted); transition: transform 0.2s; }
+.about[open] summary::after { transform: rotate(90deg); }
+.about[open] { display: flex; flex-direction: column; gap: 12px; }
+.facts { display: grid; gap: 8px; margin: 0; }
+.facts div { display: grid; grid-template-columns: 96px 1fr; gap: 8px; font-size: 14px; }
+.facts dt { color: var(--muted); font-weight: 800; }
+.facts dd { margin: 0; font-weight: 700; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.rules { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 14px; font-weight: 600; color: var(--muted); }
+.qbar {
+  position: fixed; left: 0; right: 0; top: 0; z-index: 7; display: flex; align-items: center; gap: 6px;
+  padding: 10px max(16px, calc((100vw - 1080px) / 2 + 16px)); background: var(--surface); border-bottom: 1px solid var(--line);
+  box-shadow: var(--shadow); transform: translateY(-110%); transition: transform 0.2s ease;
+}
+.qbar.show { transform: none; }
+.qbar-title { flex: 1; min-width: 0; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 520px) { .qbar [data-act="copylink"] { display: none; } }
+
+@media (min-width: 1024px) {
+  #app.wide { max-width: 1080px; }
+  .qpage { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; align-items: start; }
+  .qhead { grid-column: 1; grid-row: 1; }
+  .qside { grid-column: 2; grid-row: 1 / span 2; position: sticky; top: 76px; }
+  .qmain { grid-column: 1; grid-row: 2; display: flex; flex-direction: column; gap: 16px; }
+  .qhead h1 { font-size: 34px; }
+}
+.qmain { display: flex; flex-direction: column; gap: 16px; }
+/* The QR card would sit on top of the wide question page on mid-size screens. */
+@media (max-width: 1499px) { body.wide .scan { display: none; } }

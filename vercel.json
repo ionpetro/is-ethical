@@ -118,6 +118,10 @@
       "destination": "/api/index?p=/q/:id"
     },
     {
+      "source": "/q/:id/:slug",
+      "destination": "/api/index?p=/q/:id/:slug"
+    },
+    {
       "source": "/ask",
       "destination": "/index.html"
     },

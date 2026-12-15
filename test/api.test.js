@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { handle, ogResponse } from "../lib/http.js";
 import { memoryStore } from "../lib/store-memory.js";
-import { tally, rank, dailyQuestion, questionSource, modelStats, parseQuestion, parseAuthor, threadComments, voterSummary } from "../lib/core.js";
+import { tally, rank, dailyQuestion, questionSource, modelStats, parseQuestion, parseAuthor, threadComments, voterSummary, slugify, voteHistory, activity, trending } from "../lib/core.js";
 
 const mk = () => {
   const store = memoryStore();
@@ -171,12 +171,13 @@ test("a question link serves the app with that question in the link preview, nev
   const { call } = mk();
   const q = await call("POST", "/api/questions", { body: { title: "Is it ethical to <b>tip</b> \"less\" for slow service", category: "money" } });
   await call("POST", `/api/questions/${q.json.id}/vote`, { key: "h1", body: { vote: "yes" } });
-  const page = await call("GET", `/q/${q.json.id}`);
+  assert.equal(q.json.path, `/q/${q.json.id}/b-tip-b-less-for-slow-service`);
+  const page = await call("GET", q.json.path);
   assert.equal(page.status, 200);
   assert.match(page.headers["content-type"], /text\/html/);
   assert.match(page.body, /<div id="app">/);
   assert.match(page.body, /<meta property="og:title" content="Is it ethical to &lt;b&gt;tip&lt;\/b&gt; &quot;less&quot; for slow service\?">/);
-  assert.match(page.body, new RegExp(`<meta property="og:url" content="http://localhost:3000/q/${q.json.id}">`));
+  assert.match(page.body, new RegExp(`<meta property="og:url" content="http://localhost:3000${q.json.path}">`));
   assert.match(page.body, new RegExp(`<meta property="og:image" content="http://localhost:3000/q/${q.json.id}/og.png">`));
   assert.match(page.body, new RegExp(`<meta name="twitter:image" content="http://localhost:3000/q/${q.json.id}/og.png">`));
   assert.doesNotMatch(page.body, /% yes/);
@@ -193,18 +194,18 @@ test("search engines get each question as real HTML, without the results", async
   const a = await call("POST", "/api/questions", { body: { title: "Is it ethical to <b>skip</b> a queue", body: "A short </script><img src=x> story.", category: "everyday" } });
   const b = await call("POST", "/api/questions", { body: { title: "Is it ethical to keep found money", category: "money" } });
   await call("POST", `/api/questions/${a.json.id}/vote`, { key: "h1", body: { vote: "yes" } });
-  const page = await call("GET", `/q/${a.json.id}`);
+  const page = await call("GET", a.json.path);
   assert.match(page.body, /<h1>Is it ethical to &lt;b&gt;skip&lt;\/b&gt; a queue\?<\/h1>/);
   assert.match(page.body, /<p>A short &lt;\/script&gt;&lt;img src=x&gt; story\.<\/p>/);
-  assert.match(page.body, new RegExp(`<link rel="canonical" href="http://localhost:3000/q/${a.json.id}">`));
-  assert.match(page.body, new RegExp(`<a href="/q/${b.json.id}">Is it ethical to keep found money\\?</a>`));
+  assert.match(page.body, new RegExp(`<link rel="canonical" href="http://localhost:3000${a.json.path}">`));
+  assert.match(page.body, new RegExp(`<a href="${b.json.path}">Is it ethical to keep found money\\?</a>`));
   const ld = page.body.match(/<script type="application\/ld\+json">(.*?)<\/script>/);
   assert.equal(JSON.parse(ld[1])["@type"], "DiscussionForumPosting");
   assert.doesNotMatch(ld[1], /</);
   assert.doesNotMatch(page.body, /% yes|"votes"/);
-  assert.equal((await call("HEAD", `/q/${a.json.id}`)).status, 200);
+  assert.equal((await call("HEAD", a.json.path)).status, 200);
   const map = await call("GET", "/sitemap.xml");
-  assert.match(map.body, new RegExp(`/q/${a.json.id}</loc><lastmod>`));
+  assert.match(map.body, new RegExp(`${a.json.path}</loc><lastmod>`));
 });
 
 test("each question has its own preview image; unknown ids get a 404", async () => {
@@ -308,4 +309,70 @@ test("stats include human voter totals, not agents", async () => {
   const s = (await call("GET", "/api/stats")).json;
   assert.equal(s.voters.voters, 2);
   assert.equal(s.voters.votes, 2);
+});
+
+test("slugify: readable, safe, drops the shared 'Is it ethical to' lead", () => {
+  assert.equal(slugify("Is it ethical to keep extra change a cashier gave you by mistake?"), "keep-extra-change-a-cashier-gave-you-by-mistake");
+  assert.equal(slugify("Is it ethical for AI to grade essays?"), "ai-to-grade-essays");
+  assert.equal(slugify("Is it ethical to use São Paulo's café wifi?"), "use-sao-paulos-cafe-wifi");
+  assert.equal(slugify("Is it ethical?!?"), "is-it-ethical");
+  assert.equal(slugify("¿¡?"), "");
+  const long = slugify(`Is it ethical to ${"really ".repeat(20)}do it?`);
+  assert.ok(long.length <= 60 && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(long), long);
+});
+
+test("old /q/<id> links and outdated slugs move permanently to /q/<id>/<slug>; agents still get Markdown", async () => {
+  const { call } = mk();
+  const q = await call("POST", "/api/questions", { body: { title: "Is it ethical to keep found money", category: "money" } });
+  const path = `/q/${q.json.id}/keep-found-money`;
+  assert.equal(q.json.path, path);
+  assert.equal(q.json.url, `http://localhost:3000${path}`);
+  const old = await call("GET", `/q/${q.json.id}?utm_source=instagram`);
+  assert.equal(old.status, 301);
+  assert.equal(old.headers.location, `${path}?utm_source=instagram`);
+  const wrong = await call("GET", `/q/${q.json.id}/some-old-title`);
+  assert.equal(wrong.status, 301);
+  assert.equal(wrong.headers.location, path);
+  assert.equal((await call("GET", path)).status, 200);
+  const md = await call("GET", `/q/${q.json.id}`, { headers: { accept: "text/markdown" } });
+  assert.equal(md.status, 200);
+  assert.match(md.body, /^# Is it ethical to keep found money\?/);
+  assert.equal((await call("GET", "/q/doesnotexist/any-slug")).status, 404);
+});
+
+test("vote history and activity: built from current votes, hidden in blind mode", async () => {
+  const rows = [
+    { kind: "human", vote: "yes", at: "2026-12-01T10:00:00Z" },
+    { kind: "agent", vote: "no", at: "2026-12-01T11:00:00Z" },
+    { kind: "human", vote: "no", at: "2026-12-02T10:00:00Z" },
+  ];
+  assert.deepEqual(voteHistory([rows[2], rows[0], rows[1]]).map((p) => [p.humans, p.agents, p.everyone, p.total]), [[100, null, 100, 1], [100, 0, 50, 2], [50, 0, 33.3, 3]]);
+
+  const now = Date.parse("2026-12-15T12:00:00Z");
+  const recent = [
+    { question_id: "a", vote: "yes", at: "2026-12-15T10:00:00Z" },
+    { question_id: "a", vote: "yes", at: "2026-12-10T10:00:00Z" },
+    { question_id: "b", vote: "no", at: "2026-12-12T10:00:00Z" },
+  ];
+  const act = activity(recent, new Map([["a", { yes: 3, no: 1 }], ["b", { yes: 1, no: 1 }], ["c", { yes: 5, no: 0 }]]), now);
+  // a: 1 yes, 1 no a week ago (50%) -> 3 yes, 1 no now (75%)
+  assert.deepEqual(act.get("a"), { votes_24h: 1, votes_7d: 2, yes_pct_change_7d: 25 });
+  assert.deepEqual(act.get("b"), { votes_24h: 0, votes_7d: 1, yes_pct_change_7d: -50 });
+  assert.equal(act.get("c"), undefined);
+  assert.deepEqual(trending([{ id: "c" }, { id: "b" }, { id: "a" }], act).map((q) => q.id), ["a", "b"]);
+
+  const { call } = mk();
+  const q = await call("POST", "/api/questions", { body: { title: "Is it ethical to return a rental car unwashed", category: "everyday" } });
+  await call("POST", `/api/questions/${q.json.id}/vote`, { key: "h1", body: { vote: "yes" } });
+  await call("POST", `/api/questions/${q.json.id}/vote`, { key: "a1", body: { vote: "no", agent } });
+  const open = await call("GET", `/api/questions/${q.json.id}`, { key: "h9" });
+  assert.equal(open.json.history.length, 2);
+  assert.equal(open.json.history.at(-1).everyone, 50);
+  assert.equal(open.json.activity.votes_24h, 2);
+  const blind = await call("GET", `/api/questions/${q.json.id}?blind=true`, { key: "h9" });
+  assert.deepEqual(blind.json.history, []);
+  assert.equal(blind.json.activity.votes_24h, 2);
+  assert.equal(blind.json.activity.yes_pct_change_7d, null);
+  const feed = await call("GET", "/api/questions?pin=daily", { key: "h9" });
+  assert.deepEqual(feed.json.trending.map((x) => x.id), [q.json.id]);
 });
