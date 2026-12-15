@@ -639,6 +639,13 @@
     titleObserver.observe(h);
   }
 
+  /** After a vote: refetch the totals so the side column counts the new vote. */
+  async function refreshSideStats() {
+    const side = $(".homeside");
+    if (!side) return;
+    try { S.stats = await api("GET", "/api/stats"); side.innerHTML = sideColumn(); } catch { /* optional */ }
+  }
+
   /** After a vote in the carousel: fetch that question's history so its chart appears. */
   async function refreshFeaturedHistory(id) {
     try {
@@ -854,6 +861,7 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
         c.results = r.results;
         c.votes = r.results.total;
       }
+      refreshSideStats();
       if (S.feed?.featured_history && S.q !== q) {
         const h = S.feed.featured_history[id];
         if (h) refreshFeaturedHistory(id);
