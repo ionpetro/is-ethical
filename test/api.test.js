@@ -330,6 +330,9 @@ test("old /q/<id> links and outdated slugs move permanently to /q/<id>/<slug>; a
   const old = await call("GET", `/q/${q.json.id}?utm_source=instagram`);
   assert.equal(old.status, 301);
   assert.equal(old.headers.location, `${path}?utm_source=instagram`);
+  // Vercel's rewrite adds the route parameters to the query; they must not leak into the redirect.
+  const viaVercel = await call("GET", `/q/${q.json.id}?utm_source=ig&id=${q.json.id}&p=/q/${q.json.id}`);
+  assert.equal(viaVercel.headers.location, `${path}?utm_source=ig`);
   const wrong = await call("GET", `/q/${q.json.id}/some-old-title`);
   assert.equal(wrong.status, 301);
   assert.equal(wrong.headers.location, path);
