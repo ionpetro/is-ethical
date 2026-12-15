@@ -159,7 +159,6 @@
       ${bar(r, q.your_vote)}
       ${splitRow("Humans", I.person, r.humans)}
       ${splitRow("Agents", I.bot, r.agents)}
-      ${full ? r.models.map((m) => splitRow(m.model, "", m, "model")).join("") : ""}
       ${full && gap !== null && gap >= 15 ? `<div class="gapnote">${I.versus}<span>Humans and agents are ${gap} points apart on this one.</span></div>` : ""}
     </div>`;
   }
