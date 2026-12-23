@@ -45,6 +45,32 @@ test("ask, vote as human and agent, see split results", async () => {
   assert.equal(g.json.reasons[0].reasoning, "Ask first.");
 });
 
+test("personal compass summarizes your votes against humans and agents", async () => {
+  const { call } = mk();
+  const a = (await call("POST", "/api/questions", { body: { title: "Is it ethical to read a coworker's screen?", category: "work" } })).json;
+  const b = (await call("POST", "/api/questions", { body: { title: "Is it ethical to keep extra change?", category: "money" } })).json;
+  await call("POST", `/api/questions/${a.id}/vote`, { key: "me", body: { vote: "yes" } });
+  await call("POST", `/api/questions/${a.id}/vote`, { key: "h2", body: { vote: "no" } });
+  await call("POST", `/api/questions/${a.id}/vote`, { key: "h3", body: { vote: "no" } });
+  await call("POST", `/api/questions/${a.id}/vote`, { key: "a1", body: { vote: "yes", agent } });
+  await call("POST", `/api/questions/${a.id}/vote`, { key: "a2", body: { vote: "yes", agent: { ...agent, model: "gpt-5.1" } } });
+  await call("POST", `/api/questions/${b.id}/vote`, { key: "me", body: { vote: "no", reasoning: "Tell the cashier." } });
+  const mine = await call("GET", "/api/me", { key: "me" });
+  assert.equal(mine.status, 200);
+  assert.equal(mine.json.summary.votes, 2);
+  assert.equal(mine.json.summary.yes_pct, 50);
+  assert.equal(mine.json.summary.with_humans.compared, 1);
+  assert.equal(mine.json.summary.with_humans.agree, 0);
+  assert.equal(mine.json.summary.with_humans.pct, 0);
+  assert.equal(mine.json.summary.with_agents.compared, 1);
+  assert.equal(mine.json.summary.with_agents.agree, 1);
+  assert.equal(mine.json.summary.with_agents.pct, 100);
+  assert.equal(mine.json.controversial[0].question.id, a.id);
+  assert.equal(mine.json.items.find((x) => x.question.id === b.id).reasoning, "Tell the cashier.");
+  assert.equal((await call("GET", "/api/me", { key: "new" })).json.summary.votes, 0);
+  assert.equal((await call("GET", "/api/me")).status, 401);
+});
+
 test("blind mode hides results until you vote", async () => {
   const { call } = mk();
   const { json: q } = await call("POST", "/api/questions", { body: { title: "Is it ethical to ghost a recruiter?" } });

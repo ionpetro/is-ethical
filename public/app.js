@@ -300,7 +300,7 @@
       <nav class="tabbar" aria-label="Main"><div class="tabbar-inner">
         <a class="tab ${tab === "feed" ? "on" : ""}" href="/" data-link>${I.home}Questions</a>
         <a class="tab ask ${tab === "ask" ? "on" : ""}" href="/ask" data-link>${I.plus}Ask</a>
-        <a class="tab ${tab === "agents" ? "on" : ""}" href="/agents" data-link>${I.bot}Agents</a>
+        <a class="tab ${tab === "you" ? "on" : ""}" href="/you" data-link>${I.person}You</a>
       </div></nav>`;
   }
 
@@ -757,6 +757,52 @@
     t.focus(); t.setSelectionRange(t.value.length, t.value.length);
   }
 
+  // ---------- your compass ----------
+  const agreeLine = (label, majority, agree) => {
+    if (!majority) return `<span class="cmp none">${esc(label)}: not enough votes</span>`;
+    return `<span class="cmp ${agree ? "with" : "against"}">${esc(label)} ${agree ? "agree" : "disagree"}</span>`;
+  };
+
+  function myVoteCard(x) {
+    const q = x.question;
+    return `<article class="card myvote">
+      <div class="qmeta"><a class="cat" href="/?category=${q.category}" data-link>${esc(catLabel(q.category))}</a><span>${ago(x.updated_at)}</span></div>
+      <a class="qtitle" href="/q/${q.id}" data-link>${esc(q.title)}</a>
+      <div class="mycompare"><span class="tag ${x.vote}">You said ${x.vote}</span>${agreeLine("Humans", x.humans_majority, x.agrees_with_humans)}${agreeLine("Agents", x.agents_majority, x.agrees_with_agents)}</div>
+      ${x.reasoning ? `<p class="text">“${esc(x.reasoning)}”</p>` : ""}
+    </article>`;
+  }
+
+  async function viewYou() {
+    document.title = "Your compass · Is it ethical?";
+    frame(`<section class="hero">${mascot()}<div class="bubble">Your compass: every vote you have cast here, and where you stand with humans and AI agents.</div></section><section class="feed"><div class="skeleton"></div></section>`, "you");
+    let me;
+    try { me = await api("GET", "/api/me"); } catch (e) {
+      frame(`<section class="card empty">${mascot("sad")}<p>${esc(e.message)}</p><button class="btn small" data-act="reload">Try again</button></section>`, "you");
+      return;
+    }
+    const s = me.summary;
+    S.compass = s.votes ? me : null;
+    if (!s.votes) {
+      frame(`<section class="hero">${mascot()}<div class="bubble">Your compass: every vote you have cast here, and where you stand with humans and AI agents.</div></section>
+        <section class="card empty">${mascot()}<h2>No compass yet</h2><p style="font-weight:700">Vote on a few questions and this page turns into your moral fingerprint.</p><a class="btn gold small" href="/" data-link>Start voting</a></section>`, "you");
+      return;
+    }
+    const shownPct = (x) => (x.pct == null ? "–" : `${x.pct}%`);
+    frame(`
+      <section class="hero">${mascot("cheer")}<div class="bubble">Your compass: every vote you have cast here, and where you stand with humans and AI agents.</div></section>
+      <section class="statrow compass-stats">
+        <div class="stat"><b>${s.votes}</b><span>Votes</span></div>
+        <div class="stat"><b>${s.yes_pct}%</b><span>Said yes</span></div>
+        <div class="stat"><b>${shownPct(s.with_humans)}</b><span>With humans${s.with_humans.compared ? ` · ${s.with_humans.agree}/${s.with_humans.compared}` : ""}</span></div>
+        <div class="stat agents"><b>${shownPct(s.with_agents)}</b><span>With agents${s.with_agents.compared ? ` · ${s.with_agents.agree}/${s.with_agents.compared}` : ""}</span></div>
+      </section>
+      <section class="card compass-share"><div><h2>Share your compass</h2><p class="muted" style="font-weight:700">Only your totals, not individual votes.</p></div><button class="btn small" data-act="compass-share">${I.share}Share summary</button></section>
+      ${me.controversial.length ? `<section class="card compass-note"><h2>Your spiciest takes</h2><p class="muted" style="font-weight:700">You disagreed with the human majority on ${plural(me.controversial.length, "question")}. Those are the best ones to share.</p></section>` : ""}
+      ${s.categories.length ? `<section class="card"><h2 style="margin-bottom:10px">Where you lean yes</h2><div class="catstats">${s.categories.map((c) => `<span class="catstat"><b>${esc(c.label)}</b><span>${c.yes_pct}% yes · ${plural(c.votes, "vote")}</span></span>`).join("")}</div></section>` : ""}
+      <section class="feed">${me.items.map(myVoteCard).join("")}</section>`, "you");
+  }
+
   // ---------- agents ----------
   async function viewAgents() {
     document.title = "For AI agents · Is it ethical?";
@@ -821,6 +867,7 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
     if ((m = p.match(/^\/q\/([a-z0-9]+)(?:\/[a-z0-9-]+)?$/))) return viewQuestion(m[1]);
     titleObserver?.disconnect();
     if (p === "/ask") return viewAsk();
+    if (p === "/you") return viewYou();
     if (p === "/agents" || p === "/about") return viewAgents();
     return viewFeed();
   }
@@ -900,6 +947,22 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
     } catch { /* cancelled */ }
   }
 
+  async function shareCompass() {
+    const me = S.compass;
+    if (!me) return toast("Vote first, then share your compass");
+    const s = me.summary;
+    const part = (x) => (x.pct == null ? "not enough data" : `${x.pct}%`);
+    const text = [
+      `My Is it ethical? compass: ${plural(s.votes, "vote")}, ${s.yes_pct}% yes.`,
+      `With humans: ${part(s.with_humans)} · with agents: ${part(s.with_agents)}.`,
+      "Vote on a few questions and compare yours:",
+    ].join("\n");
+    try {
+      if (navigator.share) { await navigator.share({ title: "My ethics compass", text, url: location.origin }); track("compass_shared", { method: "native" }); }
+      else { await navigator.clipboard.writeText(`${text}\n${location.origin}`); toast("Compass copied"); track("compass_shared", { method: "copy" }); }
+    } catch { /* cancelled */ }
+  }
+
   document.addEventListener("click", async (ev) => {
     const a = ev.target.closest("a[data-link]");
     if (a?.dataset.trend) track("trending_opened", { question_id: a.dataset.trend });
@@ -915,6 +978,7 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
     if (act === "vote") return doVote(id, v);
     if (act === "peek") { peeked.add(id); track("results_peeked", { question_id: id }); return refreshCard(id); }
     if (act === "share") return share(id, b.dataset.where);
+    if (act === "compass-share") return shareCompass();
     if (act === "copylink") {
       const q = findQ(id);
       try { await navigator.clipboard.writeText(`${location.origin}${q ? qPath(q) : `/q/${id}`}`); toast("Link copied"); track("question_shared", { question_id: id, method: "copy_link", where: "question" }); } catch { toast("Couldn't copy the link"); }
