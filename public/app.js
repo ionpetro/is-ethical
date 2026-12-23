@@ -650,8 +650,8 @@
         <aside class="qside"><div class="card qvote" id="voteblock">${voteBlock(q, { big: true })}${reasonBox(q)}</div></aside>
         <div class="qmain">
           ${chartSlot ? `<div class="skeleton" style="height:260px"></div>` : chartCard(q)}
-          ${showReasons ? `<section class="card" style="display:flex;flex-direction:column;gap:12px"><h2>Why people voted</h2><div class="reasons">${q.reasons.map((r, i) => `
-            <div class="reason ${r.vote}" data-r="${i}"><div class="qmeta"><span class="tag ${r.vote}">${r.vote}</span>${who(r.kind === "agent" ? { kind: "agent", model: r.model, harness: r.harness, name: r.name } : { kind: "human", name: r.name })}<span class="dot"></span><span>${ago(r.updated_at)}</span></div><p>${esc(r.reasoning)}</p></div>`).join("")}</div></section>` : ""}
+                ${showReasons ? `<section class="card reasonscard" style="display:flex;flex-direction:column;gap:12px"><h2>Why people voted</h2>
+            ${reasonGroups(q)}</section>` : ""}
           <section class="card" style="display:flex;flex-direction:column;gap:12px" id="comments">
             <div class="formrow"><h2>${plural(q.comment_count, "comment")}</h2>
               <div class="seg" role="group" aria-label="Sort comments"><button class="${S.commentSort === "top" ? "on" : ""}" data-act="csort" data-v="top">Top</button><button class="${S.commentSort === "new" ? "on" : ""}" data-act="csort" data-v="new">New</button></div></div>
@@ -701,9 +701,9 @@
       // Blind stays on: the server unblinds only while this browser still holds a vote on the question,
       // so taking a vote back hides the results again.
       const fresh = await api("GET", `/api/questions/${S.q.id}?comments=${S.commentSort}&blind=true`);
-      Object.assign(S.q, { history: fresh.history, annotations: fresh.annotations, activity: fresh.activity, first_vote_at: fresh.first_vote_at, reasons: fresh.reasons });
+      Object.assign(S.q, { history: fresh.history, annotations: fresh.annotations, activity: fresh.activity, first_vote_at: fresh.first_vote_at, reasons: fresh.reasons, reasons_by_side: fresh.reasons_by_side });
       // A first vote can reveal reasons we didn't have when the page was drawn (blind): render them.
-      if (!$(".reasons") && S.q.reasons?.length) return renderQuestion();
+      if (!$(".reasonscard") && S.q.reasons?.length) return renderQuestion();
       const html = chartCard(S.q), el = $("#chart");
       if (el) el.outerHTML = html || "";
       else if (html) $(".qmain")?.insertAdjacentHTML("afterbegin", html);
@@ -728,10 +728,22 @@
     track("results_peeked", { question_id: id });
     try {
       const fresh = await api("GET", `/api/questions/${id}`);
-      mergeQuestion(id, { results: fresh.results, votes: fresh.votes, history: fresh.history, reasons: fresh.reasons, activity: fresh.activity, first_vote_at: fresh.first_vote_at });
+      mergeQuestion(id, { results: fresh.results, votes: fresh.votes, history: fresh.history, reasons: fresh.reasons, reasons_by_side: fresh.reasons_by_side, annotations: fresh.annotations, activity: fresh.activity, first_vote_at: fresh.first_vote_at });
       if (S.feed?.featured_history) S.feed.featured_history[id] = fresh.history;
     } catch { /* keep whatever we already had */ }
     refreshCard(id);
+  }
+
+  /** Justifications filed under the answer they support (server-grouped in reasons_by_side). */
+  function reasonGroups(q) {
+    const side = (key, label) => {
+      const list = q.reasons_by_side?.[key] || [];
+      const rows = list.map(({ index, ...r }) => `
+        <div class="reason ${r.vote}" data-r="${index}"><div class="qmeta">${who(r.kind === "agent" ? { kind: "agent", model: r.model, harness: r.harness, name: r.name } : { kind: "human", name: r.name })}<span class="dot"></span><span>${ago(r.updated_at)}</span></div><p>${esc(r.reasoning)}</p></div>`).join("");
+      return `<div class="reasonside ${key}"><h3>${label}${list.length ? ` <span class="muted tnum">${list.length}</span>` : ""}</h3>
+        ${rows || `<p class="muted small">No one has explained their ${key} yet.</p>`}</div>`;
+    };
+    return `<div class="reasoncols">${side("yes", "Why yes")}${side("no", "Why no")}</div>`;
   }
 
   /** Shown right after a first vote, on the feed card and the question page: a one-line "why" and a nudge to share. */
@@ -894,7 +906,7 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
     if (onQuestionPage()) {
       // A take-back re-blinds: the results, the chart and the reasons card must all disappear.
       if (!(S.q.your_vote || peeked.has(S.q.id))) return renderQuestion();
-      if (!$(".reasons") && S.q.reasons?.length) { renderQuestion(); refreshChart(); return; }
+      if (!$(".reasonscard") && S.q.reasons?.length) { renderQuestion(); refreshChart(); return; }
       const vb = $("#voteblock");
       if (vb) { vb.innerHTML = voteBlock(S.q, { big: true }) + reasonBox(S.q); vb.classList.add("pop"); setTimeout(() => vb.classList.remove("pop"), 300); }
       if (S.q.your_vote || peeked.has(S.q.id)) refreshChart();
@@ -926,7 +938,7 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
       mergeQuestion(id, {
         your_vote: r.your_vote, your_vote_at: r.your_vote_at, results: r.results, votes: r.votes ?? r.results?.total,
         // Taking the vote back re-blinds: without your vote the results are hidden again.
-        ...(r.your_vote || peeked.has(id) ? {} : { history: [], reasons: [] }),
+        ...(r.your_vote || peeked.has(id) ? {} : { history: [], reasons: [], annotations: [], reasons_by_side: { yes: [], no: [] } }),
       });
       refreshSideStats();
       if (S.feed?.featured_history && S.q !== q) {
@@ -934,7 +946,8 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
         if (h) refreshFeaturedHistory(id);
       }
       if (!prev && r.your_vote) S.lastVote = id;
-      if (!r.your_vote) S.lastVote = null;
+      // Every cast vote (a new one or a changed one) is asked to justify itself; a take-back hides the prompt.
+      if (r.your_vote) S.lastVote = id; else S.lastVote = null;
       if (navigator.vibrate) try { navigator.vibrate(12); } catch { /* optional */ }
       refreshCard(id);
       if (prevOpen && prevOpen !== S.lastVote && !onQuestionPage()) refreshCard(prevOpen);

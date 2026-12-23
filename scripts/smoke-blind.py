@@ -21,7 +21,7 @@ def api(method, path, body=None, key=None):
 # Two questions, votes on one from two other voters
 q1 = api("POST", "/api/questions", {"title": "Is it ethical to return a found wallet empty?"})
 q2 = api("POST", "/api/questions", {"title": "Is it ethical to skip a funeral to avoid crying?"})
-api("POST", f"/api/questions/{q2['id']}/vote", {"vote": "yes"}, key="smoke-1")
+api("POST", f"/api/questions/{q2['id']}/vote", {"vote": "yes", "reasoning": "Closure matters more."}, key="smoke-1")
 api("POST", f"/api/questions/{q2['id']}/vote", {"vote": "no"}, key="smoke-2")
 
 blind_responses = []
@@ -71,13 +71,16 @@ with sync_playwright() as p:
     page.wait_for_timeout(600)
     assert page.locator(".qpage .bar:not(.empty)").count() == 0, "results still visible after take-back"
     assert page.locator(".chartcard").count() == 0, "chart still visible after take-back"
-    print("OK  after take-back: results and chart hidden again")
+    assert page.locator(".reasonscard").count() == 0, "reasons card still visible after take-back"
+    print("OK  after take-back: results, chart and reasons hidden again")
 
     # 5. Peek: explicit fetch unblinds without voting
     page.click('button:has-text("peek")')
     page.wait_for_selector(".qpage .bar:not(.empty)")
     assert page.locator(".qpage .headline").count() == 1, "headline missing after peek"
-    print("OK  peek: results visible without voting")
+    page.wait_for_timeout(400)
+    assert page.locator(".reasonscard .reason").count() >= 1, "peek did not reveal grouped reasons"
+    print("OK  peek: results, chart and grouped reasons visible without voting")
 
     page.screenshot(path="/tmp/ie-blind-smoke.png", full_page=True)
     browser.close()

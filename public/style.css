@@ -227,6 +227,13 @@ a.qtitle:hover { color: var(--brand); }
 
 /* reasons */
 .reasons { display: flex; flex-direction: column; gap: 10px; }
+/* Justifications nested under the answer they support: two columns that stack on small screens. */
+.reasoncols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 720px) { .reasoncols { grid-template-columns: 1fr; } }
+.reasonside { display: flex; flex-direction: column; gap: 8px; }
+.reasonside h3 { margin: 0; font-size: 14px; }
+.reasonside.yes h3 { color: var(--olive-deep); }
+.reasonside.no h3 { color: var(--clay-deep); }
 .reason { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 12px; border: 2px solid var(--line); border-left-width: 6px; }
 .reason.yes { border-left-color: var(--olive); } .reason.no { border-left-color: var(--clay); }
 .reason p { font-weight: 700; overflow-wrap: anywhere; }

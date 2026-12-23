@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { handle, ogResponse } from "../lib/http.js";
 import { memoryStore } from "../lib/store-memory.js";
-import { tally, rank, dailyQuestion, questionSource, modelStats, parseQuestion, parseAuthor, threadComments, voterSummary, slugify, voteHistory, activity, trending, annotations } from "../lib/core.js";
+import { tally, rank, dailyQuestion, questionSource, modelStats, parseQuestion, parseAuthor, threadComments, voterSummary, slugify, voteHistory, activity, trending, annotations, reasonsBySide } from "../lib/core.js";
 
 const mk = () => {
   const store = memoryStore();
@@ -489,6 +489,29 @@ test("annotations: each reason sits at the yes share that stood when it was writ
   assert.equal(annotations(history, many).length, 12);
   // the original index survives, so the chart can point back at the row it came from
   assert.deepEqual(annotations(history, reasons).map((a) => a.index), [1, 2, 0]);
+});
+
+test("reasonsBySide: each justification filed under the answer it supports", () => {
+  const reasons = [ // newest first, as the API returns them
+    { vote: "no", reasoning: "b" }, { vote: "yes", reasoning: "a" }, { vote: "no", reasoning: "c" },
+  ];
+  const g = reasonsBySide(reasons);
+  assert.deepEqual(g.yes.map((x) => x.reasoning), ["a"]);
+  assert.deepEqual(g.no.map((x) => x.reasoning), ["b", "c"]);
+  // the original index survives so the chart's dots can still point at rows
+  assert.deepEqual(g.no.map((x) => x.index), [0, 2]);
+  // negative controls: an impossible vote value is dropped, not filed; missing input gives empty groups
+  assert.deepEqual(reasonsBySide([{ vote: "maybe", reasoning: "x" }]), { yes: [], no: [] });
+  assert.deepEqual(reasonsBySide(null), { yes: [], no: [] });
+});
+
+test("changing your vote clears the reason that argued for the old side", async () => {
+  const { call } = mk();
+  const { json: q } = await call("POST", "/api/questions", { body: { title: "Is it ethical to photocopy a book you own" } });
+  await call("POST", `/api/questions/${q.id}/vote`, { key: "v1", body: { vote: "yes", reasoning: "I paid for it once." } });
+  await call("POST", `/api/questions/${q.id}/vote`, { key: "v1", body: { vote: "no" } });
+  const g = await call("GET", `/api/questions/${q.id}`, { key: "v2" });
+  assert.deepEqual(g.json.reasons, []); // the old reason argued for yes; it must not follow the new vote
 });
 
 test("home page data: search, category counts and featured history (hidden in blind mode)", async () => {
