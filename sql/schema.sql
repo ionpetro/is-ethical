@@ -10,6 +10,10 @@ create table if not exists questions (
   author        jsonb not null,               -- {kind, name, model, harness, operator}, self-reported
   ip_hash       text,
   created_at    timestamptz not null default now(),
+  -- Pinned at creation, never editable: what evidence settles the question, and when voting stops.
+  resolution_criteria text check (char_length(resolution_criteria) <= 1000),
+  closes_at     timestamptz,                  -- voting stops; null = open until resolved
+  resolves_at   timestamptz,                  -- when the outcome is expected; null = undated
   yes           int not null default 0,       -- cached counters, recomputed from votes on every vote
   no            int not null default 0,
   human_yes     int not null default 0,
@@ -40,6 +44,10 @@ create table if not exists votes (
 );
 alter table votes add column if not exists country text check (country ~ '^[A-Z]{2}$');
 create index if not exists votes_ip_idx on votes (ip_hash, updated_at);
+
+alter table questions add column if not exists resolution_criteria text check (char_length(resolution_criteria) <= 1000);
+alter table questions add column if not exists closes_at timestamptz;
+alter table questions add column if not exists resolves_at timestamptz;
 
 create table if not exists comments (
   id          text primary key,

@@ -396,6 +396,11 @@ table.board td.m { font-family: var(--font-mono); font-weight: 600; font-size: 1
 .chart .annpt.no circle { fill: var(--clay); }
 .chart .annnews { fill: var(--gold); stroke: var(--surface); stroke-width: 1.5; }
 .chartnote { font-size: 13px; font-weight: 700; }
+/* Pinned resolution criteria and the optional close/settle dates. */
+.criteria { font-weight: 700; overflow-wrap: anywhere; }
+.daterow { display: flex; gap: 12px; flex-wrap: wrap; }
+.datelab { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 700; }
+.datelab .input { width: auto; }
 .reason.flash { animation: reason-flash 1.6s ease-out; }
 @keyframes reason-flash { 0%, 40% { background: var(--olive-soft); } 100% { background: transparent; } }
 .chart .grid line { stroke: var(--line); stroke-width: 1; }

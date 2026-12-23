@@ -514,6 +514,78 @@ test("changing your vote clears the reason that argued for the old side", async 
   assert.deepEqual(g.json.reasons, []); // the old reason argued for yes; it must not follow the new vote
 });
 
+test("resolution criteria and dates are pinned at question creation", async () => {
+  const { call, store } = mk();
+  const body = {
+    title: "Is it ethical to sign a relative up for a free trial",
+    resolution_criteria: "Settled yes if the company changes its default settings; no if it does not.",
+    closes_at: "2027-06-30",
+    resolves_at: "2027-07-15",
+  };
+  const ok = await call("POST", "/api/questions", { body });
+  assert.equal(ok.status, 201);
+  assert.equal(ok.json.resolution_criteria, body.resolution_criteria);
+  // a bare date means the end of that day, UTC
+  assert.equal(ok.json.closes_at, "2027-06-30T23:59:59.999Z");
+  assert.equal(ok.json.resolves_at, "2027-07-15T23:59:59.999Z");
+  const got = await call("GET", `/api/questions/${ok.json.id}?blind=true`);
+  assert.equal(got.json.resolution_criteria, body.resolution_criteria); // criteria is part of the question: readable blind
+  assert.equal(got.json.closes_at, "2027-06-30T23:59:59.999Z");
+
+  // negative controls: every bad input is rejected with 400, nothing is stored
+  for (const [patch, why] of [
+    [{ resolution_criteria: "too short" }, "criteria below 10 chars"],
+    [{ resolution_criteria: "x".repeat(1001) }, "criteria over 1000 chars"],
+    [{ closes_at: "2020-01-01" }, "close date in the past"],
+    [{ closes_at: "June 30" }, "close date not a date"],
+    [{ closes_at: "2027-02-30" }, "impossible date"],
+    [{ closes_at: "2027-06-30", resolves_at: "2027-06-01" }, "resolution before close"],
+  ]) {
+    const r = await call("POST", "/api/questions", { body: { ...body, ...patch } });
+    assert.equal(r.status, 400, why);
+  }
+  // whitespace and line breaks in the criteria are cleaned
+  const cleaned = await call("POST", "/api/questions", { body: { title: "Is it ethical to test the criteria cleaning", resolution_criteria: "Settled   yes\n\nif the law changes." } });
+  assert.equal(cleaned.json.resolution_criteria, "Settled yes\n\nif the law changes.");
+});
+
+test("a closed question takes no votes and shows its results to everyone", async () => {
+  const { call, store } = mk();
+  const { json: q } = await call("POST", "/api/questions", { body: { title: "Is it ethical to closed-test voting" } });
+  await call("POST", `/api/questions/${q.id}/vote`, { key: "h1", body: { vote: "yes", reasoning: "Before the close." } });
+  // a question whose close date has passed (planted directly, no sleeping in tests)
+  await store.patchQuestion(q.id, { closes_at: new Date(Date.now() - 1000).toISOString() });
+  const late = await call("POST", `/api/questions/${q.id}/vote`, { key: "h2", body: { vote: "no" } });
+  assert.equal(late.status, 403);
+  assert.equal(late.json.error.code, "closed");
+  // a pre-close voter can't retract after the close either: that would rewrite the settled result
+  const retract = await call("POST", `/api/questions/${q.id}/vote`, { key: "h1", body: { vote: null } });
+  assert.equal(retract.status, 403);
+  assert.equal((await call("GET", `/api/questions/${q.id}?blind=true`, { key: "h9" })).json.results.yes, 1); // settled record: visible
+  // comments stay open after the close
+  assert.equal((await call("POST", `/api/questions/${q.id}/comments`, { key: "h2", body: { body: "Voting closed but talk continues." } })).status, 201);
+});
+
+test("a closes_at arriving as a Date (the Postgres shape) closes voting instead of crashing", async () => {
+  const { call, store } = mk();
+  const { json: q } = await call("POST", "/api/questions", { body: { title: "Is it ethical to store dates as strings" } });
+  await call("POST", `/api/questions/${q.id}/vote`, { key: "h1", body: { vote: "yes" } });
+  // The Postgres driver hands timestamptz columns back as JS Date objects; the memory store
+  // returns strings, so tests would miss this. Replicate the pg shape.
+  const getQuestion = store.getQuestion.bind(store);
+  store.getQuestion = async (id) => {
+    const row = await getQuestion(id);
+    if (row && id === q.id) row.closes_at = new Date(Date.now() - 60_000);
+    return row;
+  };
+  const late = await call("POST", `/api/questions/${q.id}/vote`, { key: "h2", body: { vote: "no" } });
+  assert.equal(late.status, 403);
+  assert.equal(late.json.error.code, "closed");
+  assert.match(late.json.error.message, /closed on \d{4}-\d{2}-\d{2}/); // a sliced date string, not a crash
+  const md = await call("GET", `/q/${q.id}`, { headers: { accept: "text/markdown" } });
+  assert.match(md.body, /Voting closes \d{4}-\d{2}-\d{2}/); // the markdown view must not 500 either
+});
+
 test("home page data: search, category counts and featured history (hidden in blind mode)", async () => {
   const { call } = mk();
   const a = await call("POST", "/api/questions", { body: { title: "Is it ethical to keep found money", category: "money" } });

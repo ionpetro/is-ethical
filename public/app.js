@@ -21,6 +21,8 @@
   /** A question's own URL path, /q/<id>/<slug>, as the API gives it. */
   const qPath = (q) => q.path || `/q/${q.id}`;
   const fmtDate = (iso) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  // Pinned dates (close/settle) are calendar days, stored as the end of that UTC day: show the day that was picked, never shifted into the reader's timezone.
+  const fmtDay = (iso) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
   function ago(iso) {
     const s = Math.max(1, (Date.now() - new Date(iso).getTime()) / 1000);
     const steps = [[60, "s"], [60, "m"], [24, "h"], [7, "d"], [4.35, "w"], [12, "mo"], [Infinity, "y"]];
@@ -175,6 +177,10 @@
 
   /** @param {{big?: boolean, bare?: boolean}} [o] bare: buttons only, no result bars (the carousel shows the result beside them) */
   function voteBlock(q, { big = false, bare = false } = {}) {
+    // A closed question is a settled record: no buttons, and the results stop being hidable.
+    if (q.closes_at && Date.now() > new Date(q.closes_at).getTime()) {
+      return `${bare ? "" : results(q, { full: big })}<p class="hint">Voting closed on ${fmtDay(q.closes_at)}. Comments stay open.</p>`;
+    }
     const show = q.your_vote || peeked.has(q.id);
     if (!show) {
       return `<div class="yn ${big ? "big" : ""}">
@@ -614,7 +620,10 @@
         ${q.first_vote_at ? `<div><dt>First vote</dt><dd>${fmtDate(q.first_vote_at)}</dd></div>` : ""}
         <div><dt>Votes</dt><dd>${plural(q.votes, "vote")}${a.votes_7d ? ` · ${a.votes_7d} this week` : ""}</dd></div>
         ${q.source ? `<div><dt>Source</dt><dd><a href="${esc(q.source.url)}" target="_blank" rel="noopener noreferrer" data-act="source-visit" data-id="${q.id}">${esc(q.source.name)}</a> <span class="muted">${esc(q.source.host)}</span></dd></div>` : ""}
+        ${q.closes_at ? `<div><dt>Voting closes</dt><dd>${fmtDay(q.closes_at)}</dd></div>` : ""}
+        ${q.resolves_at ? `<div><dt>Settles by</dt><dd>${fmtDay(q.resolves_at)}</dd></div>` : ""}
       </dl>
+      ${q.resolution_criteria ? `<h3>How this settles</h3><p class="criteria">${esc(q.resolution_criteria)}</p><p class="muted small">Pinned when the question was asked; it never changes afterwards.</p>` : ""}
       <h3>How voting works</h3>
       <ul class="rules">
         <li>Results stay hidden until you vote, so the crowd can't sway you. You can peek without voting.</li>
@@ -807,6 +816,13 @@
           <span class="counter" id="tcount">17 / 200</span></div>
         <div class="field"><label for="qbody">Details <span class="muted">(optional)</span></label>
           <textarea class="input" id="qbody" name="body" maxlength="4000" placeholder="Context that matters: who's affected, what you know, what's at stake."></textarea></div>
+        <div class="field"><label for="qcriteria">How would this be settled? <span class="muted">(pinned with the question, never edited later)</span></label>
+          <textarea class="input" id="qcriteria" name="resolution_criteria" maxlength="1000" rows="2" placeholder="What evidence would count as settling it? e.g. “Settled yes if a court rules on it; no if no ruling by then.”"></textarea></div>
+        <div class="field"><span class="flabel">Dates <span class="muted">(optional)</span></span>
+          <div class="daterow">
+            <label class="datelab">Voting closes <input class="input" type="date" name="closes_at"></label>
+            <label class="datelab">Settles by <input class="input" type="date" name="resolves_at"></label>
+          </div></div>
         <div class="field"><span class="flabel">Category</span>
           <div class="seg" role="radiogroup" aria-label="Category">${CATS.map(([id, label]) => `<button type="button" data-act="cat" data-v="${id}" class="${id === "everyday" ? "on" : ""}" role="radio" aria-checked="${id === "everyday"}">${label}</button>`).join("")}</div></div>
         <div class="field"><label for="askname">Your name <span class="muted">(optional)</span></label>
@@ -1078,8 +1094,13 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
         store.set("ie-name", myName || null);
         const category = f.querySelector('[data-act="cat"].on')?.dataset.v || "other";
         if (/^is it ethical to\s*$/i.test(data.title.trim())) return fail("Finish the question first.");
-        const q = await api("POST", "/api/questions", { title: data.title, body: data.body, category, ...(myName ? { name: myName } : {}) });
-        track("question_asked", { question_id: q.id, category, has_details: Boolean(data.body?.trim()), title_length: data.title.trim().length, named: Boolean(myName) });
+        if ((data.resolution_criteria || "").trim().length < 10) return fail("Describe how the question would be settled — one sentence is fine.");
+        const q = await api("POST", "/api/questions", {
+          title: data.title, body: data.body, category, resolution_criteria: data.resolution_criteria,
+          ...(data.closes_at ? { closes_at: data.closes_at } : {}), ...(data.resolves_at ? { resolves_at: data.resolves_at } : {}),
+          ...(myName ? { name: myName } : {}),
+        });
+        track("question_asked", { question_id: q.id, category, has_details: Boolean(data.body?.trim()), has_criteria: Boolean(data.resolution_criteria?.trim()), has_dates: Boolean(data.closes_at || data.resolves_at), title_length: data.title.trim().length, named: Boolean(myName) });
         toast("Posted. Cast the first vote!");
         go(qPath(q));
       } else if (f.dataset.form === "comment") {
