@@ -561,10 +561,18 @@
     const grid = [0, 25, 50, 75, 100].map((v) => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="${v === 50 ? "mid" : ""}"/><text x="${W - R + 6}" y="${y(v) + 4}">${v}%</text>`).join("");
     const dates = [t0, (t0 + t1) / 2, t1].map((t, i) => `<text x="${x(t)}" y="${H - 6}" text-anchor="${["start", "middle", "end"][i]}">${i === 2 ? "Now" : new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", ...(span <= 864e5 ? { hour: "numeric" } : {}) })}</text>`).join("");
     const ends = series.map((s) => `<circle cx="${x(t1)}" cy="${y(s.last)}" r="4" fill="${s.color}"/>`).join("");
-    const label = series.map((s) => `${s.label} ${Math.round(s.last)}% yes`).join(", ");
+    // Your vote as its own line: flat at 100% (yes) or 0% (no) from the moment you voted, so the
+    // distance between your line and the crowd's is the disagreement.
+    const mine = q.your_vote && q.your_vote_at ? (() => {
+      const from = Math.max(new Date(q.your_vote_at).getTime(), t0);
+      const v = q.your_vote === "yes" ? 100 : 0;
+      return `<path class="yours" d="M${x(from).toFixed(1)} ${y(v).toFixed(1)}H${x(t1).toFixed(1)}"/>
+        <circle cx="${x(t1)}" cy="${y(v)}" r="4" fill="var(--ink, #161a3a)"/>`;
+    })() : "";
+    const label = [...series.map((s) => `${s.label} ${Math.round(s.last)}% yes`), ...(q.your_vote ? [`you ${q.your_vote}`] : [])].join(", ");
     return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Share saying yes over time. Now: ${label}">
       <g class="grid">${grid}</g><g class="axis">${dates}</g>
-      ${series.map((s) => `<path d="${s.d}" stroke="${s.color}"/>`).join("")}${ends}</svg>`;
+      ${series.map((s) => `<path d="${s.d}" stroke="${s.color}"/>`).join("")}${ends}${mine}</svg>`;
   }
 
   function chartCard(q) {
@@ -572,10 +580,11 @@
     if (!(q.your_vote || peeked.has(q.id)) || !q.results || (q.history || []).length < 2) return "";
     const last = q.history.at(-1);
     const key = (label, color, v) => (v == null ? "" : `<span class="lk"><i style="background:${color}"></i>${label} <b class="tnum">${Math.round(v)}%</b></span>`);
+    const youKey = q.your_vote ? `<span class="lk"><i style="background:var(--ink)"></i>You <b>${q.your_vote}</b></span>` : "";
     return `<section class="card chartcard" id="chart">
       <div class="formrow"><h2>How opinion moved</h2>
         <div class="seg" role="group" aria-label="Time range">${RANGES.map(([id, label]) => `<button class="${S.range === id ? "on" : ""}" data-act="range" data-v="${id}">${label}</button>`).join("")}</div></div>
-      <div class="legend">${key("Humans", "var(--gold-deep)", last.humans)}${key("Agents", "var(--brand)", last.agents)}<span class="muted">say yes</span></div>
+      <div class="legend">${key("Humans", "var(--gold-deep)", last.humans)}${key("Agents", "var(--brand)", last.agents)}${youKey}<span class="muted">say yes</span></div>
       ${chartSvg(q, S.range)}
     </section>`;
   }
@@ -898,7 +907,7 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
         category: q.category, where: S.q === q ? "question" : "feed", peeked_first: peeked.has(id), votes_before: q.votes, seed: Boolean(q.seed),
       });
       mergeQuestion(id, {
-        your_vote: r.your_vote, results: r.results, votes: r.votes ?? r.results?.total,
+        your_vote: r.your_vote, your_vote_at: r.your_vote_at, results: r.results, votes: r.votes ?? r.results?.total,
         // Taking the vote back re-blinds: without your vote the results are hidden again.
         ...(r.your_vote || peeked.has(id) ? {} : { history: [], reasons: [] }),
       });

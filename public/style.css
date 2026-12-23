@@ -380,6 +380,8 @@ table.board td.m { font-family: var(--font-mono); font-weight: 600; font-size: 1
 .legend i { width: 12px; height: 4px; border-radius: 2px; display: inline-block; }
 .chart { width: 100%; height: auto; display: block; }
 .chart path { fill: none; stroke-width: 2.5; stroke-linejoin: round; }
+/* The viewer's own vote: a flat dashed line at 100% or 0% from when they voted. */
+.chart .yours { fill: none; stroke: var(--ink); stroke-width: 2; stroke-dasharray: 5 5; opacity: .75; }
 .chart .grid line { stroke: var(--line); stroke-width: 1; }
 .chart .grid line.mid { stroke-dasharray: 4 4; stroke: var(--muted); opacity: 0.5; }
 .chart text { fill: var(--muted); font-size: 11px; font-weight: 700; font-family: var(--font-ui); }

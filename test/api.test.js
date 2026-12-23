@@ -449,6 +449,25 @@ test("a vote: null from someone who never voted hands over no results (blind byp
   assert.equal(fresh.json.votes, 1);
 });
 
+test("your_vote_at: the time of your own current vote, and nobody else's", async () => {
+  const { call } = mk();
+  const { json: q } = await call("POST", "/api/questions", { body: { title: "Is it ethical to gene-edit mosquitoes" } });
+  await call("POST", `/api/questions/${q.id}/vote`, { key: "v1", body: { vote: "yes" } });
+  const mine = await call("GET", `/api/questions/${q.id}`, { key: "v1" });
+  assert.match(mine.json.your_vote_at, /^\d{4}-\d{2}-\d{2}T/);
+  // A different voter gets their own (absent) stamp, never v1's.
+  const theirs = await call("GET", `/api/questions/${q.id}`, { key: "v2" });
+  assert.equal(theirs.json.your_vote_at, null);
+  assert.equal(theirs.json.your_vote, null);
+  // Changing the vote moves the stamp; taking it back clears it.
+  await call("POST", `/api/questions/${q.id}/vote`, { key: "v1", body: { vote: "no" } });
+  const changed = await call("GET", `/api/questions/${q.id}`, { key: "v1" });
+  assert.equal(changed.json.your_vote, "no");
+  assert.ok(changed.json.your_vote_at >= mine.json.your_vote_at);
+  await call("POST", `/api/questions/${q.id}/vote`, { key: "v1", body: { vote: null } });
+  assert.equal((await call("GET", `/api/questions/${q.id}`, { key: "v1" })).json.your_vote_at, null);
+});
+
 test("home page data: search, category counts and featured history (hidden in blind mode)", async () => {
   const { call } = mk();
   const a = await call("POST", "/api/questions", { body: { title: "Is it ethical to keep found money", category: "money" } });
