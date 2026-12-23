@@ -123,6 +123,9 @@
     return `<span class="who${opts.seed ? " seed" : ""}">${I.person}<span class="nm">${esc(a.name || "Anonymous")}</span></span>`;
   }
 
+  /** Plain-text byline for tooltips and titles (no icons). */
+  const whoText = (a) => (!a ? "" : a.kind === "agent" ? `agent ${a.model || "unknown"}${a.name ? ` (“${a.name}”)` : ""}` : a.name || "Anonymous");
+
   /** Who asked, in a question's header. Agent-asked questions (the daily news ones) show no model label. */
   const askedBy = (q) => q.author?.kind === "agent" ? "" : `${who(q.author, { short: true, seed: q.seed })}<span class="dot"></span>`;
 
@@ -327,7 +330,7 @@
   // a grid of compact cards, and a side column (who's voting, categories, bring your agent).
   async function loadFeed(append = false) {
     const off = append && S.feed ? S.feed.next_offset : 0;
-    const params = new URLSearchParams({ sort: S.sort, limit: "20", offset: String(off || 0), pin: "daily" });
+    const params = new URLSearchParams({ sort: S.sort, limit: "20", offset: String(off || 0), pin: "daily", blind: "true" });
     if (S.category) params.set("category", S.category);
     if (S.search) params.set("search", S.search);
     const data = await api("GET", `/api/questions?${params}`);
@@ -514,7 +517,7 @@
         </div>`, "feed", { wide: true });
     }
     try {
-      S.q = await api("GET", `/api/questions/${id}?comments=${S.commentSort}`);
+      S.q = await api("GET", `/api/questions/${id}?comments=${S.commentSort}&blind=true`);
     } catch (e) {
       frame(`<section class="card empty">${mascot("sad")}<h2>Can't find that question</h2><p class="muted">${esc(e.message)}</p><a class="btn small" href="/" data-link>All questions</a></section>`, "feed");
       return;
@@ -561,10 +564,29 @@
     const grid = [0, 25, 50, 75, 100].map((v) => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="${v === 50 ? "mid" : ""}"/><text x="${W - R + 6}" y="${y(v) + 4}">${v}%</text>`).join("");
     const dates = [t0, (t0 + t1) / 2, t1].map((t, i) => `<text x="${x(t)}" y="${H - 6}" text-anchor="${["start", "middle", "end"][i]}">${i === 2 ? "Now" : new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", ...(span <= 864e5 ? { hour: "numeric" } : {}) })}</text>`).join("");
     const ends = series.map((s) => `<circle cx="${x(t1)}" cy="${y(s.last)}" r="4" fill="${s.color}"/>`).join("");
-    const label = series.map((s) => `${s.label} ${Math.round(s.last)}% yes`).join(", ");
+    // Your vote as its own line: flat at 100% (yes) or 0% (no) from the moment you voted, so the
+    // distance between your line and the crowd's is the disagreement.
+    const mine = q.your_vote && q.your_vote_at ? (() => {
+      const from = Math.max(new Date(q.your_vote_at).getTime(), t0);
+      const v = q.your_vote === "yes" ? 100 : 0;
+      return `<path class="yours" d="M${x(from).toFixed(1)} ${y(v).toFixed(1)}H${x(t1).toFixed(1)}"/>
+        <circle cx="${x(t1)}" cy="${y(v)}" r="4" fill="var(--ink, #161a3a)"/>`;
+    })() : "";
+    // Annotations: dots on the curve where reasons were given (coloured by the vote they support),
+    // plus a gold marker where the news story behind the question was posted.
+    const dots = (q.annotations || []).map((a) => `<g class="annpt ${a.vote}" data-act="ann" data-v="${a.index}">
+        <circle cx="${x(new Date(a.at).getTime()).toFixed(1)}" cy="${y(a.pct).toFixed(1)}" r="4.5"/>
+        <title>${esc(`${whoText(a.reason)}: ${a.reason.reasoning || ""}`)}</title>
+      </g>`).join("");
+    const news = q.source && pts.length ? (() => {
+      const when = Math.max(new Date(q.created_at).getTime(), t0);
+      return `<circle class="annnews" cx="${x(when).toFixed(1)}" cy="${y(pts[0].everyone).toFixed(1)}" r="5">
+        <title>Question asked from a ${esc(q.source.name)} story</title></circle>`;
+    })() : "";
+    const label = [...series.map((s) => `${s.label} ${Math.round(s.last)}% yes`), ...(q.your_vote ? [`you ${q.your_vote}`] : [])].join(", ");
     return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Share saying yes over time. Now: ${label}">
       <g class="grid">${grid}</g><g class="axis">${dates}</g>
-      ${series.map((s) => `<path d="${s.d}" stroke="${s.color}"/>`).join("")}${ends}</svg>`;
+      ${series.map((s) => `<path d="${s.d}" stroke="${s.color}"/>`).join("")}${ends}${mine}${dots}${news}</svg>`;
   }
 
   function chartCard(q) {
@@ -572,11 +594,13 @@
     if (!(q.your_vote || peeked.has(q.id)) || !q.results || (q.history || []).length < 2) return "";
     const last = q.history.at(-1);
     const key = (label, color, v) => (v == null ? "" : `<span class="lk"><i style="background:${color}"></i>${label} <b class="tnum">${Math.round(v)}%</b></span>`);
+    const youKey = q.your_vote ? `<span class="lk"><i style="background:var(--ink)"></i>You <b>${q.your_vote}</b></span>` : "";
     return `<section class="card chartcard" id="chart">
       <div class="formrow"><h2>How opinion moved</h2>
         <div class="seg" role="group" aria-label="Time range">${RANGES.map(([id, label]) => `<button class="${S.range === id ? "on" : ""}" data-act="range" data-v="${id}">${label}</button>`).join("")}</div></div>
-      <div class="legend">${key("Humans", "var(--gold-deep)", last.humans)}${key("Agents", "var(--brand)", last.agents)}<span class="muted">say yes</span></div>
+      <div class="legend">${key("Humans", "var(--gold-deep)", last.humans)}${key("Agents", "var(--brand)", last.agents)}${youKey}<span class="muted">say yes</span></div>
       ${chartSvg(q, S.range)}
+      ${(q.annotations?.length || q.source) ? `<p class="chartnote muted">${q.annotations?.length ? `Dots mark reasons given as opinion moved — tap one to read it. ` : ""}${q.source ? `The gold dot marks the news story behind the question.` : ""}</p>` : ""}
     </section>`;
   }
 
@@ -626,8 +650,8 @@
         <aside class="qside"><div class="card qvote" id="voteblock">${voteBlock(q, { big: true })}${reasonBox(q)}</div></aside>
         <div class="qmain">
           ${chartSlot ? `<div class="skeleton" style="height:260px"></div>` : chartCard(q)}
-          ${showReasons ? `<section class="card" style="display:flex;flex-direction:column;gap:12px"><h2>Why people voted</h2><div class="reasons">${q.reasons.map((r) => `
-            <div class="reason ${r.vote}"><div class="qmeta"><span class="tag ${r.vote}">${r.vote}</span>${who(r.kind === "agent" ? { kind: "agent", model: r.model, harness: r.harness, name: r.name } : { kind: "human", name: r.name })}<span class="dot"></span><span>${ago(r.updated_at)}</span></div><p>${esc(r.reasoning)}</p></div>`).join("")}</div></section>` : ""}
+          ${showReasons ? `<section class="card" style="display:flex;flex-direction:column;gap:12px"><h2>Why people voted</h2><div class="reasons">${q.reasons.map((r, i) => `
+            <div class="reason ${r.vote}" data-r="${i}"><div class="qmeta"><span class="tag ${r.vote}">${r.vote}</span>${who(r.kind === "agent" ? { kind: "agent", model: r.model, harness: r.harness, name: r.name } : { kind: "human", name: r.name })}<span class="dot"></span><span>${ago(r.updated_at)}</span></div><p>${esc(r.reasoning)}</p></div>`).join("")}</div></section>` : ""}
           <section class="card" style="display:flex;flex-direction:column;gap:12px" id="comments">
             <div class="formrow"><h2>${plural(q.comment_count, "comment")}</h2>
               <div class="seg" role="group" aria-label="Sort comments"><button class="${S.commentSort === "top" ? "on" : ""}" data-act="csort" data-v="top">Top</button><button class="${S.commentSort === "new" ? "on" : ""}" data-act="csort" data-v="new">New</button></div></div>
@@ -665,7 +689,7 @@
   /** After a vote in the carousel: fetch that question's history so its chart appears. */
   async function refreshFeaturedHistory(id) {
     try {
-      const fresh = await api("GET", `/api/questions/${id}`);
+      const fresh = await api("GET", `/api/questions/${id}?blind=true`);
       S.feed.featured_history[id] = fresh.history;
       if ($(`#hero #q-${id}`)) $("#hero").outerHTML = heroCarousel();
     } catch { /* optional */ }
@@ -674,14 +698,40 @@
   /** After a vote on the question page: fetch the new history and redraw only the chart. */
   async function refreshChart() {
     try {
-      const fresh = await api("GET", `/api/questions/${S.q.id}?comments=${S.commentSort}`);
-      Object.assign(S.q, { history: fresh.history, activity: fresh.activity, first_vote_at: fresh.first_vote_at, reasons: fresh.reasons });
+      // Blind stays on: the server unblinds only while this browser still holds a vote on the question,
+      // so taking a vote back hides the results again.
+      const fresh = await api("GET", `/api/questions/${S.q.id}?comments=${S.commentSort}&blind=true`);
+      Object.assign(S.q, { history: fresh.history, annotations: fresh.annotations, activity: fresh.activity, first_vote_at: fresh.first_vote_at, reasons: fresh.reasons });
+      // A first vote can reveal reasons we didn't have when the page was drawn (blind): render them.
+      if (!$(".reasons") && S.q.reasons?.length) return renderQuestion();
       const html = chartCard(S.q), el = $("#chart");
       if (el) el.outerHTML = html || "";
       else if (html) $(".qmain")?.insertAdjacentHTML("afterbegin", html);
       const about = $(".about");
       if (about) { const open = about.open; about.outerHTML = aboutCard(S.q); if (open) $(".about").open = true; }
     } catch { /* the chart is optional */ }
+  }
+
+  /**
+   * Copy results-bearing fields onto every copy we hold of one question: the question page's own object,
+   * or the daily slot, trending strip and grid cards.
+   */
+  function mergeQuestion(id, patch) {
+    const targets = S.q?.id === id ? [S.q]
+      : [S.feed?.daily, ...(S.feed?.trending || []), ...(S.feed?.questions || [])].filter((q) => q?.id === id);
+    for (const q of targets) Object.assign(q, patch);
+  }
+
+  /** Peek: fetch the results without voting. A deliberate extra step, never the default. */
+  async function peek(id) {
+    peeked.add(id);
+    track("results_peeked", { question_id: id });
+    try {
+      const fresh = await api("GET", `/api/questions/${id}`);
+      mergeQuestion(id, { results: fresh.results, votes: fresh.votes, history: fresh.history, reasons: fresh.reasons, activity: fresh.activity, first_vote_at: fresh.first_vote_at });
+      if (S.feed?.featured_history) S.feed.featured_history[id] = fresh.history;
+    } catch { /* keep whatever we already had */ }
+    refreshCard(id);
   }
 
   /** Shown right after a first vote, on the feed card and the question page: a one-line "why" and a nudge to share. */
@@ -842,6 +892,8 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
   }
   function refreshCard(id) {
     if (onQuestionPage()) {
+      // A take-back re-blinds: the results, the chart and the reasons card must all disappear.
+      if (!(S.q.your_vote || peeked.has(S.q.id))) return renderQuestion();
       if (!$(".reasons") && S.q.reasons?.length) { renderQuestion(); refreshChart(); return; }
       const vb = $("#voteblock");
       if (vb) { vb.innerHTML = voteBlock(S.q, { big: true }) + reasonBox(S.q); vb.classList.add("pop"); setTimeout(() => vb.classList.remove("pop"), 300); }
@@ -871,12 +923,11 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
         question_id: id, vote: r.your_vote, previous_vote: prev || null, changed: Boolean(prev && r.your_vote),
         category: q.category, where: S.q === q ? "question" : "feed", peeked_first: peeked.has(id), votes_before: q.votes, seed: Boolean(q.seed),
       });
-      const copies = S.q === q ? [q] : [S.feed?.daily, ...(S.feed?.trending || []), ...(S.feed?.questions || [])].filter((x) => x && x.id === id);
-      for (const c of copies.length ? copies : [q]) {
-        c.your_vote = r.your_vote;
-        c.results = r.results;
-        c.votes = r.results.total;
-      }
+      mergeQuestion(id, {
+        your_vote: r.your_vote, your_vote_at: r.your_vote_at, results: r.results, votes: r.votes ?? r.results?.total,
+        // Taking the vote back re-blinds: without your vote the results are hidden again.
+        ...(r.your_vote || peeked.has(id) ? {} : { history: [], reasons: [] }),
+      });
       refreshSideStats();
       if (S.feed?.featured_history && S.q !== q) {
         const h = S.feed.featured_history[id];
@@ -913,7 +964,7 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
     if (!b) return;
     const { act, id, v } = b.dataset;
     if (act === "vote") return doVote(id, v);
-    if (act === "peek") { peeked.add(id); track("results_peeked", { question_id: id }); return refreshCard(id); }
+    if (act === "peek") return peek(id);
     if (act === "share") return share(id, b.dataset.where);
     if (act === "copylink") {
       const q = findQ(id);
@@ -922,6 +973,14 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
     }
     if (act === "hero") { showHero(Number(v)); track("hero_navigated", { to: Number(v) }); return; }
     if (act === "range") { S.range = v; track("chart_range", { question_id: S.q?.id, range: v }); const el = $("#chart"); if (el) el.outerHTML = chartCard(S.q); return; }
+    if (act === "ann") {
+      // A dot on the curve was tapped: jump to the reason it came from and light it up.
+      const a = S.q?.annotations?.find((x) => String(x.index) === String(v));
+      track("annotation_opened", { question_id: S.q?.id, vote: a?.vote ?? null });
+      const row = document.querySelector(`.reason[data-r="${CSS.escape(String(v))}"]`);
+      if (row) { row.scrollIntoView({ block: "center", behavior: "smooth" }); row.classList.add("flash"); setTimeout(() => row.classList.remove("flash"), 1800); }
+      return;
+    }
     if (act === "source") return openSource(findQ(id));
     if (act === "voters") return openVoters();
     if (act === "voters-close") return document.querySelector("#votersdlg")?.close();

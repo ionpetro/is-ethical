@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { handle, ogResponse } from "../lib/http.js";
 import { memoryStore } from "../lib/store-memory.js";
-import { tally, rank, dailyQuestion, questionSource, modelStats, parseQuestion, parseAuthor, threadComments, voterSummary, slugify, voteHistory, activity, trending } from "../lib/core.js";
+import { tally, rank, dailyQuestion, questionSource, modelStats, parseQuestion, parseAuthor, threadComments, voterSummary, slugify, voteHistory, activity, trending, annotations } from "../lib/core.js";
 
 const mk = () => {
   const store = memoryStore();
@@ -385,6 +385,110 @@ test("vote history and activity: built from current votes, hidden in blind mode"
   assert.equal(blind.json.activity.yes_pct_change_7d, null);
   const feed = await call("GET", "/api/questions?pin=daily", { key: "h9" });
   assert.deepEqual(feed.json.trending.map((x) => x.id), [q.json.id]);
+});
+
+test("blind is the default on the markdown question view; ?blind=false opts out", async () => {
+  const { call } = mk();
+  const { json: q } = await call("POST", "/api/questions", { body: { title: "Is it ethical to answer a survey dishonestly" } });
+  await call("POST", `/api/questions/${q.id}/vote`, { key: "h1", body: { vote: "yes", reasoning: "Consent first." } });
+  // Without a blind parameter an agent reading the page gets the question, not the crowd's answer.
+  const blind = await call("GET", `/q/${q.id}`, { headers: { accept: "text/markdown" } });
+  assert.match(blind.body, /_Results hidden \(blind mode\)\. Vote first, then read them\._/);
+  assert.doesNotMatch(blind.body, /% yes/);
+  assert.doesNotMatch(blind.body, /Consent first\./);
+  // Explicit opt-out still works, and ?blind=1 keeps hiding.
+  assert.match((await call("GET", `/q/${q.id}?blind=false`, { headers: { accept: "text/markdown" } })).body, /100% yes/);
+  assert.match((await call("GET", `/q/${q.id}?blind=1`, { headers: { accept: "text/markdown" } })).body, /_Results hidden/);
+});
+
+test("blind by default, per question: voting on one never unblinds another (negative control)", async () => {
+  const { call } = mk();
+  const a = await call("POST", "/api/questions", { body: { title: "Is it ethical to recycle a stranger's returnables" } });
+  const b = await call("POST", "/api/questions", { body: { title: "Is it ethical to split a bill unevenly on purpose" } });
+  await call("POST", `/api/questions/${a.json.id}/vote`, { key: "v1", body: { vote: "yes", reasoning: "It is litter otherwise." } });
+  await call("POST", `/api/questions/${b.json.id}/vote`, { key: "v2", body: { vote: "no" } });
+
+  // v1 voted on a: sees a's results, but b (where they never voted) stays fully hidden.
+  const seen = await call("GET", `/api/questions/${a.json.id}?blind=true`, { key: "v1" });
+  assert.equal(seen.json.results.yes, 1);
+  const other = await call("GET", `/api/questions/${b.json.id}?blind=true`, { key: "v1" });
+  assert.equal(other.json.results, null);
+  assert.deepEqual(other.json.history, []);
+  assert.deepEqual(other.json.reasons, []);
+  assert.equal(other.json.activity.yes_pct_change_7d, null);
+
+  // The list endpoint obeys the same rule per question.
+  const list = await call("GET", "/api/questions?blind=true", { key: "v1" });
+  const byId = Object.fromEntries(list.json.questions.map((x) => [x.id, x.results]));
+  assert.equal(byId[a.json.id].yes, 1);
+  assert.equal(byId[b.json.id], null);
+
+  // Taking the vote back re-blinds the question, and a request with no voter key sees nothing.
+  await call("POST", `/api/questions/${a.json.id}/vote`, { key: "v1", body: { vote: null } });
+  assert.equal((await call("GET", `/api/questions/${a.json.id}?blind=true`, { key: "v1" })).json.results, null);
+  assert.equal((await call("GET", `/api/questions/${a.json.id}?blind=true`)).json.results, null);
+});
+
+test("a vote: null from someone who never voted hands over no results (blind bypass)", async () => {
+  const { call } = mk();
+  const { json: q } = await call("POST", "/api/questions", { body: { title: "Is it ethical to peek by unvoting" } });
+  await call("POST", `/api/questions/${q.id}/vote`, { key: "h1", body: { vote: "yes", reasoning: "Secret ballot." } });
+  // Negative control: h2 never voted; "taking back" a vote they don't have must return no tally.
+  const peek = await call("POST", `/api/questions/${q.id}/vote`, { key: "h2", body: { vote: null } });
+  assert.equal(peek.status, 200);
+  assert.equal(peek.json.results, null);
+  assert.equal(peek.json.your_vote, null);
+  // A genuine take-back also returns no tally (the voter just re-blinded themselves), but the
+  // public vote count stays in the response.
+  const back = await call("POST", `/api/questions/${q.id}/vote`, { key: "h1", body: { vote: null } });
+  assert.equal(back.json.results, null);
+  assert.equal(back.json.votes, 0); // h1's vote is gone; the count reflects the question after the take-back
+  // And a real vote still returns the full tally, as before.
+  const fresh = await call("POST", `/api/questions/${q.id}/vote`, { key: "h3", body: { vote: "no" } });
+  assert.equal(fresh.json.results.no, 1);
+  assert.equal(fresh.json.votes, 1);
+});
+
+test("your_vote_at: the time of your own current vote, and nobody else's", async () => {
+  const { call } = mk();
+  const { json: q } = await call("POST", "/api/questions", { body: { title: "Is it ethical to gene-edit mosquitoes" } });
+  await call("POST", `/api/questions/${q.id}/vote`, { key: "v1", body: { vote: "yes" } });
+  const mine = await call("GET", `/api/questions/${q.id}`, { key: "v1" });
+  assert.match(mine.json.your_vote_at, /^\d{4}-\d{2}-\d{2}T/);
+  // A different voter gets their own (absent) stamp, never v1's.
+  const theirs = await call("GET", `/api/questions/${q.id}`, { key: "v2" });
+  assert.equal(theirs.json.your_vote_at, null);
+  assert.equal(theirs.json.your_vote, null);
+  // Changing the vote moves the stamp; taking it back clears it.
+  await call("POST", `/api/questions/${q.id}/vote`, { key: "v1", body: { vote: "no" } });
+  const changed = await call("GET", `/api/questions/${q.id}`, { key: "v1" });
+  assert.equal(changed.json.your_vote, "no");
+  assert.ok(changed.json.your_vote_at >= mine.json.your_vote_at);
+  await call("POST", `/api/questions/${q.id}/vote`, { key: "v1", body: { vote: null } });
+  assert.equal((await call("GET", `/api/questions/${q.id}`, { key: "v1" })).json.your_vote_at, null);
+});
+
+test("annotations: each reason sits at the yes share that stood when it was written", () => {
+  const history = [
+    { at: "2026-12-01T10:00:00Z", everyone: 100 },
+    { at: "2026-12-02T10:00:00Z", everyone: 50 },
+    { at: "2026-12-03T10:00:00Z", everyone: 66.7 },
+  ];
+  const reasons = [ // newest first, as the API returns them
+    { vote: "no", updated_at: "2026-12-03T11:00:00Z", reasoning: "b" },
+    { vote: "yes", updated_at: "2026-12-02T11:00:00Z", reasoning: "a" },
+    { vote: "no", updated_at: "2026-12-03T09:00:00Z", reasoning: "c" }, // written between the 2nd and 3rd vote
+  ];
+  assert.deepEqual(annotations(history, reasons).map((a) => [a.vote, a.pct]), [["yes", 50], ["no", 50], ["no", 66.7]]);
+  // Negative controls: a reason older than the first vote clamps to the first point, never throws or falls off;
+  // a row with an impossible vote is dropped; no history means nothing to annotate; the list is capped.
+  assert.deepEqual(annotations(history, [{ vote: "yes", updated_at: "2026-11-01T00:00:00Z", reasoning: "x" }]).map((a) => a.pct), [100]);
+  assert.deepEqual(annotations(history, [{ vote: "maybe", updated_at: "2026-12-02T11:00:00Z", reasoning: "x" }]), []);
+  assert.deepEqual(annotations([], reasons), []);
+  const many = Array.from({ length: 20 }, (_, i) => ({ vote: "yes", updated_at: `2026-12-03T10:0${i % 10}:00Z`, reasoning: String(i) }));
+  assert.equal(annotations(history, many).length, 12);
+  // the original index survives, so the chart can point back at the row it came from
+  assert.deepEqual(annotations(history, reasons).map((a) => a.index), [1, 2, 0]);
 });
 
 test("home page data: search, category counts and featured history (hidden in blind mode)", async () => {
