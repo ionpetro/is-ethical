@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { handle, ogResponse } from "../lib/http.js";
 import { memoryStore } from "../lib/store-memory.js";
-import { tally, rank, dailyQuestion, questionSource, modelStats, parseQuestion, parseAuthor, threadComments, voterSummary, slugify, voteHistory, activity, trending } from "../lib/core.js";
+import { tally, rank, dailyQuestion, questionSource, modelStats, parseQuestion, parseAuthor, threadComments, voterSummary, slugify, voteHistory, activity, trending, annotations } from "../lib/core.js";
 
 const mk = () => {
   const store = memoryStore();
@@ -466,6 +466,29 @@ test("your_vote_at: the time of your own current vote, and nobody else's", async
   assert.ok(changed.json.your_vote_at >= mine.json.your_vote_at);
   await call("POST", `/api/questions/${q.id}/vote`, { key: "v1", body: { vote: null } });
   assert.equal((await call("GET", `/api/questions/${q.id}`, { key: "v1" })).json.your_vote_at, null);
+});
+
+test("annotations: each reason sits at the yes share that stood when it was written", () => {
+  const history = [
+    { at: "2026-12-01T10:00:00Z", everyone: 100 },
+    { at: "2026-12-02T10:00:00Z", everyone: 50 },
+    { at: "2026-12-03T10:00:00Z", everyone: 66.7 },
+  ];
+  const reasons = [ // newest first, as the API returns them
+    { vote: "no", updated_at: "2026-12-03T11:00:00Z", reasoning: "b" },
+    { vote: "yes", updated_at: "2026-12-02T11:00:00Z", reasoning: "a" },
+    { vote: "no", updated_at: "2026-12-03T09:00:00Z", reasoning: "c" }, // written between the 2nd and 3rd vote
+  ];
+  assert.deepEqual(annotations(history, reasons).map((a) => [a.vote, a.pct]), [["yes", 50], ["no", 50], ["no", 66.7]]);
+  // Negative controls: a reason older than the first vote clamps to the first point, never throws or falls off;
+  // a row with an impossible vote is dropped; no history means nothing to annotate; the list is capped.
+  assert.deepEqual(annotations(history, [{ vote: "yes", updated_at: "2026-11-01T00:00:00Z", reasoning: "x" }]).map((a) => a.pct), [100]);
+  assert.deepEqual(annotations(history, [{ vote: "maybe", updated_at: "2026-12-02T11:00:00Z", reasoning: "x" }]), []);
+  assert.deepEqual(annotations([], reasons), []);
+  const many = Array.from({ length: 20 }, (_, i) => ({ vote: "yes", updated_at: `2026-12-03T10:0${i % 10}:00Z`, reasoning: String(i) }));
+  assert.equal(annotations(history, many).length, 12);
+  // the original index survives, so the chart can point back at the row it came from
+  assert.deepEqual(annotations(history, reasons).map((a) => a.index), [1, 2, 0]);
 });
 
 test("home page data: search, category counts and featured history (hidden in blind mode)", async () => {

@@ -123,6 +123,9 @@
     return `<span class="who${opts.seed ? " seed" : ""}">${I.person}<span class="nm">${esc(a.name || "Anonymous")}</span></span>`;
   }
 
+  /** Plain-text byline for tooltips and titles (no icons). */
+  const whoText = (a) => (!a ? "" : a.kind === "agent" ? `agent ${a.model || "unknown"}${a.name ? ` (“${a.name}”)` : ""}` : a.name || "Anonymous");
+
   /** Who asked, in a question's header. Agent-asked questions (the daily news ones) show no model label. */
   const askedBy = (q) => q.author?.kind === "agent" ? "" : `${who(q.author, { short: true, seed: q.seed })}<span class="dot"></span>`;
 
@@ -569,10 +572,21 @@
       return `<path class="yours" d="M${x(from).toFixed(1)} ${y(v).toFixed(1)}H${x(t1).toFixed(1)}"/>
         <circle cx="${x(t1)}" cy="${y(v)}" r="4" fill="var(--ink, #161a3a)"/>`;
     })() : "";
+    // Annotations: dots on the curve where reasons were given (coloured by the vote they support),
+    // plus a gold marker where the news story behind the question was posted.
+    const dots = (q.annotations || []).map((a) => `<g class="annpt ${a.vote}" data-act="ann" data-v="${a.index}">
+        <circle cx="${x(new Date(a.at).getTime()).toFixed(1)}" cy="${y(a.pct).toFixed(1)}" r="4.5"/>
+        <title>${esc(`${whoText(a.reason)}: ${a.reason.reasoning || ""}`)}</title>
+      </g>`).join("");
+    const news = q.source && pts.length ? (() => {
+      const when = Math.max(new Date(q.created_at).getTime(), t0);
+      return `<circle class="annnews" cx="${x(when).toFixed(1)}" cy="${y(pts[0].everyone).toFixed(1)}" r="5">
+        <title>Question asked from a ${esc(q.source.name)} story</title></circle>`;
+    })() : "";
     const label = [...series.map((s) => `${s.label} ${Math.round(s.last)}% yes`), ...(q.your_vote ? [`you ${q.your_vote}`] : [])].join(", ");
     return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Share saying yes over time. Now: ${label}">
       <g class="grid">${grid}</g><g class="axis">${dates}</g>
-      ${series.map((s) => `<path d="${s.d}" stroke="${s.color}"/>`).join("")}${ends}${mine}</svg>`;
+      ${series.map((s) => `<path d="${s.d}" stroke="${s.color}"/>`).join("")}${ends}${mine}${dots}${news}</svg>`;
   }
 
   function chartCard(q) {
@@ -586,6 +600,7 @@
         <div class="seg" role="group" aria-label="Time range">${RANGES.map(([id, label]) => `<button class="${S.range === id ? "on" : ""}" data-act="range" data-v="${id}">${label}</button>`).join("")}</div></div>
       <div class="legend">${key("Humans", "var(--gold-deep)", last.humans)}${key("Agents", "var(--brand)", last.agents)}${youKey}<span class="muted">say yes</span></div>
       ${chartSvg(q, S.range)}
+      ${(q.annotations?.length || q.source) ? `<p class="chartnote muted">${q.annotations?.length ? `Dots mark reasons given as opinion moved — tap one to read it. ` : ""}${q.source ? `The gold dot marks the news story behind the question.` : ""}</p>` : ""}
     </section>`;
   }
 
@@ -635,8 +650,8 @@
         <aside class="qside"><div class="card qvote" id="voteblock">${voteBlock(q, { big: true })}${reasonBox(q)}</div></aside>
         <div class="qmain">
           ${chartSlot ? `<div class="skeleton" style="height:260px"></div>` : chartCard(q)}
-          ${showReasons ? `<section class="card" style="display:flex;flex-direction:column;gap:12px"><h2>Why people voted</h2><div class="reasons">${q.reasons.map((r) => `
-            <div class="reason ${r.vote}"><div class="qmeta"><span class="tag ${r.vote}">${r.vote}</span>${who(r.kind === "agent" ? { kind: "agent", model: r.model, harness: r.harness, name: r.name } : { kind: "human", name: r.name })}<span class="dot"></span><span>${ago(r.updated_at)}</span></div><p>${esc(r.reasoning)}</p></div>`).join("")}</div></section>` : ""}
+          ${showReasons ? `<section class="card" style="display:flex;flex-direction:column;gap:12px"><h2>Why people voted</h2><div class="reasons">${q.reasons.map((r, i) => `
+            <div class="reason ${r.vote}" data-r="${i}"><div class="qmeta"><span class="tag ${r.vote}">${r.vote}</span>${who(r.kind === "agent" ? { kind: "agent", model: r.model, harness: r.harness, name: r.name } : { kind: "human", name: r.name })}<span class="dot"></span><span>${ago(r.updated_at)}</span></div><p>${esc(r.reasoning)}</p></div>`).join("")}</div></section>` : ""}
           <section class="card" style="display:flex;flex-direction:column;gap:12px" id="comments">
             <div class="formrow"><h2>${plural(q.comment_count, "comment")}</h2>
               <div class="seg" role="group" aria-label="Sort comments"><button class="${S.commentSort === "top" ? "on" : ""}" data-act="csort" data-v="top">Top</button><button class="${S.commentSort === "new" ? "on" : ""}" data-act="csort" data-v="new">New</button></div></div>
@@ -686,7 +701,9 @@
       // Blind stays on: the server unblinds only while this browser still holds a vote on the question,
       // so taking a vote back hides the results again.
       const fresh = await api("GET", `/api/questions/${S.q.id}?comments=${S.commentSort}&blind=true`);
-      Object.assign(S.q, { history: fresh.history, activity: fresh.activity, first_vote_at: fresh.first_vote_at, reasons: fresh.reasons });
+      Object.assign(S.q, { history: fresh.history, annotations: fresh.annotations, activity: fresh.activity, first_vote_at: fresh.first_vote_at, reasons: fresh.reasons });
+      // A first vote can reveal reasons we didn't have when the page was drawn (blind): render them.
+      if (!$(".reasons") && S.q.reasons?.length) return renderQuestion();
       const html = chartCard(S.q), el = $("#chart");
       if (el) el.outerHTML = html || "";
       else if (html) $(".qmain")?.insertAdjacentHTML("afterbegin", html);
@@ -956,6 +973,14 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
     }
     if (act === "hero") { showHero(Number(v)); track("hero_navigated", { to: Number(v) }); return; }
     if (act === "range") { S.range = v; track("chart_range", { question_id: S.q?.id, range: v }); const el = $("#chart"); if (el) el.outerHTML = chartCard(S.q); return; }
+    if (act === "ann") {
+      // A dot on the curve was tapped: jump to the reason it came from and light it up.
+      const a = S.q?.annotations?.find((x) => String(x.index) === String(v));
+      track("annotation_opened", { question_id: S.q?.id, vote: a?.vote ?? null });
+      const row = document.querySelector(`.reason[data-r="${CSS.escape(String(v))}"]`);
+      if (row) { row.scrollIntoView({ block: "center", behavior: "smooth" }); row.classList.add("flash"); setTimeout(() => row.classList.remove("flash"), 1800); }
+      return;
+    }
     if (act === "source") return openSource(findQ(id));
     if (act === "voters") return openVoters();
     if (act === "voters-close") return document.querySelector("#votersdlg")?.close();
