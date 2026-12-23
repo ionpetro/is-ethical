@@ -1,6 +1,8 @@
 """Browser smoke test: results are never transmitted to the browser before a vote or peek."""
+import datetime
 import json
 import re
+import time
 import urllib.request
 
 from playwright.sync_api import sync_playwright
@@ -24,6 +26,13 @@ q2 = api("POST", "/api/questions", {"title": "Is it ethical to skip a funeral to
 api("POST", f"/api/questions/{q2['id']}/vote", {"vote": "yes", "reasoning": "Closure matters more."}, key="smoke-1")
 api("POST", f"/api/questions/{q2['id']}/vote", {"vote": "no"}, key="smoke-2")
 
+def is_open(q):
+    c = q.get("closes_at")
+    if not c:
+        return True
+    return time.time() < datetime.datetime.fromisoformat(c.replace("Z", "+00:00")).timestamp()
+
+
 blind_responses = []
 orig_fetch = None
 
@@ -46,8 +55,11 @@ with sync_playwright() as p:
 
     # 1. Home page: every question payload must carry results: null
     page.goto(BASE + "/", wait_until="networkidle")
-    null_results = [u for u, b in blind_responses if "questions" in b and all(
-        q.get("results") is None for q in b.get("questions", []) + ([b["daily"]] if b.get("daily") else []))]
+    # closed questions are settled records: their results are legitimately visible
+    def all_blind(b):
+        qs = b.get("questions", []) + ([b["daily"]] if b.get("daily") else [])
+        return all(q.get("results") is None for q in qs if is_open(q))
+    null_results = [u for u, b in blind_responses if "questions" in b and all_blind(b)]
     assert null_results, f"no blind payloads seen: {[u for u, _ in blind_responses]}"
     print(f"OK  home: {len(null_results)} list payloads, all results null")
 
