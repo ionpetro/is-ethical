@@ -16,7 +16,14 @@ Ask "why?" 2–4 links deep, ending at a truth that cannot be argued away (a law
 
 The honest counterfactual — what breaks, degrades, or stays unknown.
 
-## 3. What are we measuring?
+## 3. How we get there?
+
+The path from decision to done, not just the destination: which issue's plan this PR
+implements, which step of that plan's split it is, and what lands before/after it.
+If there is no plan yet, the plan gets written first — a PR is a step in a plan,
+not the plan.
+
+## 4. What are we measuring?
 
 The number that proves this worked, and the date it gets checked.
 
