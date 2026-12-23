@@ -43,4 +43,8 @@ Env vars: `DATABASE_URL` (pooled connection string; `POSTGRES_URL` also works), 
 - `lib/store-memory.js` / `lib/store-pg.js`: storage
 - `public/`: the app (no framework, no build)
 
+## Research & roadmap — the benchmark spin-off
+
+The eval-side work — turning is-ethical's vote data into a benchmark that frontier labs would run pre-release — lives in its own repo, [nikolas-sapa/endoxa-bench](https://github.com/nikolas-sapa/endoxa-bench): the full three-pass research report (~90 sources: landscape, adoption mechanics, gap analysis, why-chain, launch playbook) and the step-by-step roadmap, tracked as issues there. This repo stays the app; that repo is the plan.
+
 MIT
