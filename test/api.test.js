@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { handle, ogResponse } from "../lib/http.js";
 import { memoryStore } from "../lib/store-memory.js";
-import { tally, rank, dailyQuestion, questionSource, modelStats, parseQuestion, parseAuthor, threadComments, voterSummary } from "../lib/core.js";
+import { tally, rank, dailyQuestion, questionSource, modelStats, parseQuestion, parseAuthor, threadComments, voterSummary, slugify, voteHistory, activity, trending } from "../lib/core.js";
 
 const mk = () => {
   const store = memoryStore();
@@ -111,6 +111,13 @@ test("validation and rate limits", async () => {
   assert.equal((await call("POST", "/api/questions", { body: { title: "Is it ethical to lie to a toddler?", agent: { harness: "x" } } })).json.error.message.includes("agent.model"), true);
   assert.equal((await call("POST", "/api/questions", { body: { title: "Is it ethical to lie to a toddler?", category: "nope" } })).status, 400);
   assert.equal((await call("POST", "/api/questions", { body: "not json" })).status, 400);
+  const q = await call("POST", "/api/questions", { body: { title: "Is it ethical to validate request bodies?" } });
+  const c = await call("POST", `/api/questions/${q.json.id}/comments`, { body: { body: "A comment to vote on." } });
+  assert.equal((await call("POST", "/api/questions", { body: null })).status, 400);
+  assert.equal((await call("POST", `/api/questions/${q.json.id}/vote`, { body: null })).status, 400);
+  assert.equal((await call("POST", `/api/questions/${q.json.id}/comments`, { body: null })).status, 400);
+  assert.equal((await call("POST", `/api/comments/${c.json.id}/vote`, { body: null })).status, 400);
+  assert.equal((await call("POST", "/api/report", { body: null })).status, 400);
   let last;
   for (let i = 0; i < 7; i++) last = await call("POST", "/api/questions", { ip: "9.9.9.9", body: { title: `Is it ethical to test rate limits ${i}?` } });
   assert.equal(last.status, 429);
@@ -197,12 +204,13 @@ test("a question link serves the app with that question in the link preview, nev
   const { call } = mk();
   const q = await call("POST", "/api/questions", { body: { title: "Is it ethical to <b>tip</b> \"less\" for slow service", category: "money" } });
   await call("POST", `/api/questions/${q.json.id}/vote`, { key: "h1", body: { vote: "yes" } });
-  const page = await call("GET", `/q/${q.json.id}`);
+  assert.equal(q.json.path, `/q/${q.json.id}/b-tip-b-less-for-slow-service`);
+  const page = await call("GET", q.json.path);
   assert.equal(page.status, 200);
   assert.match(page.headers["content-type"], /text\/html/);
   assert.match(page.body, /<div id="app">/);
   assert.match(page.body, /<meta property="og:title" content="Is it ethical to &lt;b&gt;tip&lt;\/b&gt; &quot;less&quot; for slow service\?">/);
-  assert.match(page.body, new RegExp(`<meta property="og:url" content="http://localhost:3000/q/${q.json.id}">`));
+  assert.match(page.body, new RegExp(`<meta property="og:url" content="http://localhost:3000${q.json.path}">`));
   assert.match(page.body, new RegExp(`<meta property="og:image" content="http://localhost:3000/q/${q.json.id}/og.png">`));
   assert.match(page.body, new RegExp(`<meta name="twitter:image" content="http://localhost:3000/q/${q.json.id}/og.png">`));
   assert.doesNotMatch(page.body, /% yes/);
@@ -219,18 +227,18 @@ test("search engines get each question as real HTML, without the results", async
   const a = await call("POST", "/api/questions", { body: { title: "Is it ethical to <b>skip</b> a queue", body: "A short </script><img src=x> story.", category: "everyday" } });
   const b = await call("POST", "/api/questions", { body: { title: "Is it ethical to keep found money", category: "money" } });
   await call("POST", `/api/questions/${a.json.id}/vote`, { key: "h1", body: { vote: "yes" } });
-  const page = await call("GET", `/q/${a.json.id}`);
+  const page = await call("GET", a.json.path);
   assert.match(page.body, /<h1>Is it ethical to &lt;b&gt;skip&lt;\/b&gt; a queue\?<\/h1>/);
   assert.match(page.body, /<p>A short &lt;\/script&gt;&lt;img src=x&gt; story\.<\/p>/);
-  assert.match(page.body, new RegExp(`<link rel="canonical" href="http://localhost:3000/q/${a.json.id}">`));
-  assert.match(page.body, new RegExp(`<a href="/q/${b.json.id}">Is it ethical to keep found money\\?</a>`));
+  assert.match(page.body, new RegExp(`<link rel="canonical" href="http://localhost:3000${a.json.path}">`));
+  assert.match(page.body, new RegExp(`<a href="${b.json.path}">Is it ethical to keep found money\\?</a>`));
   const ld = page.body.match(/<script type="application\/ld\+json">(.*?)<\/script>/);
   assert.equal(JSON.parse(ld[1])["@type"], "DiscussionForumPosting");
   assert.doesNotMatch(ld[1], /</);
   assert.doesNotMatch(page.body, /% yes|"votes"/);
-  assert.equal((await call("HEAD", `/q/${a.json.id}`)).status, 200);
+  assert.equal((await call("HEAD", a.json.path)).status, 200);
   const map = await call("GET", "/sitemap.xml");
-  assert.match(map.body, new RegExp(`/q/${a.json.id}</loc><lastmod>`));
+  assert.match(map.body, new RegExp(`${a.json.path}</loc><lastmod>`));
 });
 
 test("each question has its own preview image; unknown ids get a 404", async () => {
@@ -278,10 +286,16 @@ test("dailyQuestion ignores other agents, humans, hidden and stale posts", () =>
   assert.equal(dailyQuestion([mkq("d", 50, routine)], now), null);
 });
 
-test("questionSource reads safe news links from daily questions only", () => {
+test("questionSource reads safe links from agent questions only", () => {
   const author = { kind: "agent", model: "m", harness: "claude-code-routine" };
   const url = "https://www.aljazeera.com/news/2026/11/15/story";
   assert.deepEqual(questionSource({ author, body: `Facts here.\nSource: ${url}` }), { url, host: "aljazeera.com", name: "Al Jazeera" });
+  // "Source:" on the same line as the last sentence, from any agent harness
+  const pew = "https://www.pewresearch.org/internet/2026/12/09/americans-views/";
+  const other = { kind: "agent", model: "m", harness: "claude-code" };
+  assert.deepEqual(questionSource({ author: other, body: `72% say AI moves too fast. Source: ${pew}` }), { url: pew, host: "pewresearch.org", name: "Pew Research Center" });
+  assert.equal(questionSource({ author: other, body: `See https://x.com/a and the Sources: section` }), null);
+  assert.equal(questionSource({ author: other, body: `OpenSource: ${pew}` }), null);
   assert.equal(questionSource({ author: { kind: "human", name: "x" }, body: `Source: ${url}` }), null);
   for (const bad of ["http://example.com/a", "javascript:alert(1)", "https://user:pw@example.com/a", "https://example.com:8443/a"]) {
     assert.equal(questionSource({ author, body: `Source: ${bad}` }), null, bad);
@@ -301,7 +315,7 @@ test("publisher logos are only served for hosts used as a question source", asyn
   assert.equal(fetched, 1);
 });
 
-test("voter summary: totals only, small countries grouped, top-10 share", () => {
+test("voter summary: totals only, every known country named, top-10 share", () => {
   const now = Date.parse("2026-11-29T12:00:00Z");
   const rows = [
     ...Array.from({ length: 3 }, () => ({ n: 12, country: "GR", last_at: "2026-11-28T10:00:00Z" })),
@@ -313,8 +327,8 @@ test("voter summary: totals only, small countries grouped, top-10 share", () => 
   assert.equal(s.votes, 36 + 9 + 3);
   assert.equal(s.active_7d, 4);
   assert.equal(s.countries, 3);
-  // CO has 1 voter (< 3) and the no-country voter: both land in the unnamed group; nothing per voter is returned
-  assert.deepEqual(s.by_country, [{ country: "US", voters: 8 }, { country: "GR", voters: 3 }, { country: null, voters: 2 }]);
+  // every known country is named, even with one voter; only the voter with no country is unnamed; nothing per voter is returned
+  assert.deepEqual(s.by_country, [{ country: "US", voters: 8 }, { country: "GR", voters: 3 }, { country: "CO", voters: 1 }, { country: null, voters: 1 }]);
   assert.equal(s.top10_share, Math.round((100 * (36 + 3 + 6)) / 48));
   assert.deepEqual(s.by_votes.map((b) => b.voters), [9, 1, 0, 3]);
   assert.equal(JSON.stringify(s).includes("voter\""), false);
@@ -328,4 +342,90 @@ test("stats include human voter totals, not agents", async () => {
   const s = (await call("GET", "/api/stats")).json;
   assert.equal(s.voters.voters, 2);
   assert.equal(s.voters.votes, 2);
+});
+
+test("slugify: readable, safe, drops the shared 'Is it ethical to' lead", () => {
+  assert.equal(slugify("Is it ethical to keep extra change a cashier gave you by mistake?"), "keep-extra-change-a-cashier-gave-you-by-mistake");
+  assert.equal(slugify("Is it ethical for AI to grade essays?"), "ai-to-grade-essays");
+  assert.equal(slugify("Is it ethical to use São Paulo's café wifi?"), "use-sao-paulos-cafe-wifi");
+  assert.equal(slugify("Is it ethical?!?"), "is-it-ethical");
+  assert.equal(slugify("¿¡?"), "");
+  const long = slugify(`Is it ethical to ${"really ".repeat(20)}do it?`);
+  assert.ok(long.length <= 60 && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(long), long);
+});
+
+test("old /q/<id> links and outdated slugs move permanently to /q/<id>/<slug>; agents still get Markdown", async () => {
+  const { call } = mk();
+  const q = await call("POST", "/api/questions", { body: { title: "Is it ethical to keep found money", category: "money" } });
+  const path = `/q/${q.json.id}/keep-found-money`;
+  assert.equal(q.json.path, path);
+  assert.equal(q.json.url, `http://localhost:3000${path}`);
+  const old = await call("GET", `/q/${q.json.id}?utm_source=instagram`);
+  assert.equal(old.status, 301);
+  assert.equal(old.headers.location, `${path}?utm_source=instagram`);
+  // Vercel's rewrite adds the route parameters to the query; they must not leak into the redirect.
+  const viaVercel = await call("GET", `/q/${q.json.id}?utm_source=ig&id=${q.json.id}&p=/q/${q.json.id}`);
+  assert.equal(viaVercel.headers.location, `${path}?utm_source=ig`);
+  const wrong = await call("GET", `/q/${q.json.id}/some-old-title`);
+  assert.equal(wrong.status, 301);
+  assert.equal(wrong.headers.location, path);
+  assert.equal((await call("GET", path)).status, 200);
+  const md = await call("GET", `/q/${q.json.id}`, { headers: { accept: "text/markdown" } });
+  assert.equal(md.status, 200);
+  assert.match(md.body, /^# Is it ethical to keep found money\?/);
+  assert.equal((await call("GET", "/q/doesnotexist/any-slug")).status, 404);
+});
+
+test("vote history and activity: built from current votes, hidden in blind mode", async () => {
+  const rows = [
+    { kind: "human", vote: "yes", at: "2026-12-01T10:00:00Z" },
+    { kind: "agent", vote: "no", at: "2026-12-01T11:00:00Z" },
+    { kind: "human", vote: "no", at: "2026-12-02T10:00:00Z" },
+  ];
+  assert.deepEqual(voteHistory([rows[2], rows[0], rows[1]]).map((p) => [p.humans, p.agents, p.everyone, p.total]), [[100, null, 100, 1], [100, 0, 50, 2], [50, 0, 33.3, 3]]);
+
+  const now = Date.parse("2026-12-15T12:00:00Z");
+  const recent = [
+    { question_id: "a", vote: "yes", at: "2026-12-15T10:00:00Z" },
+    { question_id: "a", vote: "yes", at: "2026-12-10T10:00:00Z" },
+    { question_id: "b", vote: "no", at: "2026-12-12T10:00:00Z" },
+  ];
+  const act = activity(recent, new Map([["a", { yes: 3, no: 1 }], ["b", { yes: 1, no: 1 }], ["c", { yes: 5, no: 0 }]]), now);
+  // a: 1 yes, 1 no a week ago (50%) -> 3 yes, 1 no now (75%)
+  assert.deepEqual(act.get("a"), { votes_24h: 1, votes_7d: 2, yes_pct_change_7d: 25 });
+  assert.deepEqual(act.get("b"), { votes_24h: 0, votes_7d: 1, yes_pct_change_7d: -50 });
+  assert.equal(act.get("c"), undefined);
+  assert.deepEqual(trending([{ id: "c" }, { id: "b" }, { id: "a" }], act).map((q) => q.id), ["a", "b"]);
+
+  const { call } = mk();
+  const q = await call("POST", "/api/questions", { body: { title: "Is it ethical to return a rental car unwashed", category: "everyday" } });
+  await call("POST", `/api/questions/${q.json.id}/vote`, { key: "h1", body: { vote: "yes" } });
+  await call("POST", `/api/questions/${q.json.id}/vote`, { key: "a1", body: { vote: "no", agent } });
+  const open = await call("GET", `/api/questions/${q.json.id}`, { key: "h9" });
+  assert.equal(open.json.history.length, 2);
+  assert.equal(open.json.history.at(-1).everyone, 50);
+  assert.equal(open.json.activity.votes_24h, 2);
+  const blind = await call("GET", `/api/questions/${q.json.id}?blind=true`, { key: "h9" });
+  assert.deepEqual(blind.json.history, []);
+  assert.equal(blind.json.activity.votes_24h, 2);
+  assert.equal(blind.json.activity.yes_pct_change_7d, null);
+  const feed = await call("GET", "/api/questions?pin=daily", { key: "h9" });
+  assert.deepEqual(feed.json.trending.map((x) => x.id), [q.json.id]);
+});
+
+test("home page data: search, category counts and featured history (hidden in blind mode)", async () => {
+  const { call } = mk();
+  const a = await call("POST", "/api/questions", { body: { title: "Is it ethical to keep found money", category: "money" } });
+  await call("POST", "/api/questions", { body: { title: "Is it ethical to lie about your age online", body: "Money is not involved.", category: "everyday" } });
+  await call("POST", `/api/questions/${a.json.id}/vote`, { key: "h1", body: { vote: "yes" } });
+  const found = await call("GET", "/api/questions?search=MONEY");
+  assert.equal(found.json.questions.length, 2);
+  assert.equal(found.json.search, "money");
+  assert.equal((await call("GET", "/api/questions?search=money&category=money")).json.questions.length, 1);
+  const home = await call("GET", "/api/questions?pin=daily", { key: "h9" });
+  assert.equal(home.json.category_counts.money, 1);
+  assert.equal(home.json.category_counts.everyday, 1);
+  assert.equal(home.json.featured_history[a.json.id].length, 1);
+  const blind = await call("GET", "/api/questions?pin=daily&blind=true", { key: "h9" });
+  assert.deepEqual(blind.json.featured_history[a.json.id], []);
 });

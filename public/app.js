@@ -18,6 +18,9 @@
   const $ = (s, el = document) => el.querySelector(s);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? "" : "s"}`;
+  /** A question's own URL path, /q/<id>/<slug>, as the API gives it. */
+  const qPath = (q) => q.path || `/q/${q.id}`;
+  const fmtDate = (iso) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
   function ago(iso) {
     const s = Math.max(1, (Date.now() - new Date(iso).getTime()) / 1000);
     const steps = [[60, "s"], [60, "m"], [24, "h"], [7, "d"], [4.35, "w"], [12, "mo"], [Infinity, "y"]];
@@ -75,6 +78,10 @@
     trophy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0zM7 6H4c0 3 1.5 4.5 3 5M17 6h3c0 3-1.5 4.5-3 5M12 14v4M8 20h8"/></svg>',
     scale: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16M8 20h8M5 7h14M5 7l-3 6h6zM19 7l-3 6h6z"/></svg>',
     versus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="8" r="3"/><path d="M2 19c0-3 2.2-5 5-5s5 2 5 5"/><rect x="14" y="10" width="8" height="8" rx="2.5"/><path d="M18 7v3"/></svg>',
+    search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
+    left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
+    right: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
+    lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
     back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
   };
 
@@ -116,6 +123,9 @@
     return `<span class="who${opts.seed ? " seed" : ""}">${I.person}<span class="nm">${esc(a.name || "Anonymous")}</span></span>`;
   }
 
+  /** Who asked, in a question's header. Agent-asked questions (the daily news ones) show no model label. */
+  const askedBy = (q) => q.author?.kind === "agent" ? "" : `${who(q.author, { short: true, seed: q.seed })}<span class="dot"></span>`;
+
   function bar(t, mine, cls = "") {
     if (!t || !t.total) return `<div class="bar empty ${cls}">No votes yet</div>`;
     const y = t.yes_pct, n = Math.round((100 - y) * 10) / 10;
@@ -125,32 +135,63 @@
   }
   const splitRow = (label, icon, t, cls = "") => `<div class="split ${cls}"><span class="lab">${icon}${esc(label)}</span>${bar(t, null, "thin")}<span class="n">${t.total || 0}</span></div>`;
 
+  /** "▲ 8 pts this week": how the yes share moved over the last 7 days. Only shown with the results. */
+  function delta(q) {
+    const d = q.activity?.yes_pct_change_7d;
+    if (d == null || Math.abs(d) < 1) return "";
+    const up = d > 0;
+    return `<span class="delta ${up ? "up" : "down"}" title="Change in the yes share over the last 7 days">${up ? "▲" : "▼"} ${Math.round(Math.abs(d))} pts this week</span>`;
+  }
+  /** The big number, like a market price: the share that said yes. */
+  function headline(q, { big = false } = {}) {
+    const r = q.results;
+    if (!r?.total) return "";
+    const y = Math.round(r.yes_pct);
+    const side = y >= 50 ? ["yes", y] : ["no", 100 - y];
+    return `<div class="headline ${big ? "big" : ""}"><b class="tnum ${side[0]}">${side[1]}%</b><span>say ${side[0]}</span>${delta(q)}<span class="grow"></span><span class="muted tnum">${plural(r.total, "vote")}</span></div>`;
+  }
+  /** Small "● 12 today" marker for questions people are voting on right now. */
+  function liveMark(q) {
+    const a = q.activity;
+    if (!a?.votes_24h) return "";
+    return `<span class="live" title="Votes in the last 24 hours">${plural(a.votes_24h, "vote")} today</span>`;
+  }
+
   function results(q, { full = false } = {}) {
     const r = q.results;
     if (!r) return "";
     const gap = r.humans.total && r.agents.total ? Math.round(Math.abs(r.humans.yes_pct - r.agents.yes_pct)) : null;
     return `<div class="res">
+      ${headline(q, { big: full })}
       ${bar(r, q.your_vote)}
       ${splitRow("Humans", I.person, r.humans)}
       ${splitRow("Agents", I.bot, r.agents)}
-      ${full ? r.models.map((m) => splitRow(m.model, "", m, "model")).join("") : ""}
       ${full && gap !== null && gap >= 15 ? `<div class="gapnote">${I.versus}<span>Humans and agents are ${gap} points apart on this one.</span></div>` : ""}
     </div>`;
   }
 
-  function voteBlock(q, { big = false } = {}) {
+  /** @param {{big?: boolean, bare?: boolean}} [o] bare: buttons only, no result bars (the carousel shows the result beside them) */
+  function voteBlock(q, { big = false, bare = false } = {}) {
     const show = q.your_vote || peeked.has(q.id);
     if (!show) {
       return `<div class="yn ${big ? "big" : ""}">
           <button class="btn olive" data-act="vote" data-id="${q.id}" data-v="yes">Yes</button>
           <button class="btn clay" data-act="vote" data-id="${q.id}" data-v="no">No</button>
         </div>
-        <p class="hint">${q.votes ? `Vote to see how ${plural(q.votes, "voter")} answered` : "Be the first to vote"} · <button class="linkbtn" style="font-size:13px;padding:0" data-act="peek" data-id="${q.id}">peek</button></p>`;
+        <p class="hint">${q.votes ? `Vote to see how ${plural(q.votes, "voter")} answered` : "Be the first to vote"}${q.activity?.votes_24h ? ` · ${q.activity.votes_24h} today` : ""} · <button class="linkbtn" style="font-size:13px;padding:0" data-act="peek" data-id="${q.id}">peek</button></p>`;
     }
-    return `${results(q, { full: big })}
-      <div class="youvoted">${q.your_vote ? `<span>You voted <span class="tag ${q.your_vote}">${q.your_vote}</span></span>
-        <span><button class="linkbtn" data-act="vote" data-id="${q.id}" data-v="${q.your_vote === "yes" ? "no" : "yes"}">Switch to ${q.your_vote === "yes" ? "no" : "yes"}</button><button class="linkbtn" data-act="vote" data-id="${q.id}" data-v="">Take back</button></span>`
-        : `<span>You haven't voted</span><span><button class="linkbtn" data-act="vote" data-id="${q.id}" data-v="yes">Vote yes</button><button class="linkbtn" data-act="vote" data-id="${q.id}" data-v="no">Vote no</button></span>`}</div>`;
+    // After voting (or peeking) the buttons carry the result, like a market's "Yes 62¢": tap the other one to switch.
+    const r = q.results;
+    const pctOf = (side) => (r?.total ? `<span class="pct tnum">${Math.round(side === "yes" ? r.yes_pct : 100 - r.yes_pct)}%</span>` : "");
+    const btn = (side) => {
+      const mine = q.your_vote === side, other = q.your_vote && !mine;
+      return `<button class="btn ${side === "yes" ? "olive" : "clay"} ${mine ? "mine" : ""} ${other ? "dim" : ""}" data-act="vote" data-id="${q.id}" data-v="${side}" ${mine ? 'aria-pressed="true"' : ""} aria-label="${mine ? `You voted ${side}` : `Vote ${side}`}">${side === "yes" ? "Yes" : "No"}${pctOf(side)}</button>`;
+    };
+    return `${bare ? "" : results(q, { full: big })}
+      <div class="yn voted ${big ? "big" : ""}">${btn("yes")}${btn("no")}</div>
+      <div class="youvoted">${q.your_vote ? `<span>You voted <span class="tag ${q.your_vote}">${q.your_vote}</span> · tap ${q.your_vote === "yes" ? "No" : "Yes"} to switch</span>
+        <span><button class="linkbtn" data-act="vote" data-id="${q.id}" data-v="">Take back</button></span>`
+        : `<span>You peeked. Tap Yes or No to vote.</span>`}</div>`;
   }
 
   // ---------- news source ----------
@@ -181,7 +222,20 @@
   const flag = (cc) => (/^[A-Z]{2}$/.test(cc) ? `<img class="flag" src="/flags/${cc.toLowerCase()}.svg" alt="" width="20" height="15" loading="lazy" onerror="this.remove()">` : "");
   const countryName = (cc) => { try { return new Intl.DisplayNames(["en"], { type: "region" }).of(cc); } catch { return cc; } };
 
-  /** Public totals about human voters (from /api/stats). Countries with few voters are already merged into "other" by the API. */
+  /** Countries with fewer voters than this show only their flag, with no bar or count. */
+  const FLAG_ONLY_BELOW = 3;
+  /** "Where from": a bar per bigger country, then one row of flags for the small ones, then voters with no known country. */
+  function whereFrom(byCountry, bar) {
+    const big = byCountry.filter((c) => c.country && c.voters >= FLAG_ONLY_BELOW);
+    const small = byCountry.filter((c) => c.country && c.voters < FLAG_ONLY_BELOW);
+    const unknown = byCountry.find((c) => !c.country);
+    const max = Math.max(1, ...byCountry.map((c) => c.voters));
+    return big.map((c) => bar(`${flag(c.country)} ${esc(countryName(c.country))}`, c.voters, max)).join("")
+      + (small.length ? `<div class="vflags" role="list" aria-label="Also from">${small.map((c) => `<span role="listitem" title="${esc(countryName(c.country))}">${flag(c.country).replace('alt=""', `alt="${esc(countryName(c.country))}"`)}</span>`).join("")}</div>` : "")
+      + (unknown ? bar("Unknown", unknown.voters, max) : "");
+  }
+
+  /** Public totals about human voters (from /api/stats). */
   function openVoters() {
     const v = S.stats?.voters;
     if (!v) return;
@@ -197,8 +251,8 @@
       </div>
       <p>${v.votes.toLocaleString()} human votes from ${plural(v.voters, "device")}.${v.voters > 10 ? ` The 10 most active cast <b>${v.top10_share}%</b> of them.` : ""}</p>
       <section><h3>Votes per device</h3>${v.by_votes.map((b) => bar(b.label, b.voters, max)).join("")}</section>
-      ${v.by_country.length ? `<section><h3>Where from</h3>${v.by_country.map((c) => bar(c.country ? `${flag(c.country)} ${esc(countryName(c.country))}` : "Other or unknown", c.voters, Math.max(...v.by_country.map((x) => x.voters)))).join("")}</section>` : ""}
-      <p class="muted small">Each browser gets a random key, so one person on a phone and a laptop counts twice. Countries with fewer than 3 voters are grouped as "other". No one's votes are shown individually.</p>
+      ${v.by_country.length ? `<section><h3>Where from</h3>${whereFrom(v.by_country, bar)}</section>` : ""}
+      <p class="muted small">Each browser gets a random key, so one person on a phone and a laptop counts twice. Countries with fewer than ${FLAG_ONLY_BELOW} voters show only their flag. No one's votes are shown individually.</p>
       <button class="btn ghost small" data-act="voters-close">Close</button>
     </dialog>`);
     const d = document.querySelector("#votersdlg");
@@ -208,17 +262,17 @@
     track("voters_opened", { voters: v.voters });
   }
 
-  function qCard(q) {
-    return `<article class="card qcard${q.isDaily ? " daily" : ""}" id="q-${q.id}">
+  function qCard(q, { compact = false } = {}) {
+    return `<article class="card qcard${q.isDaily ? " daily" : ""}${compact ? " compact" : ""}" id="q-${q.id}" ${compact ? 'data-compact="1"' : ""}>
       ${q.isDaily ? `<div class="dailytag">${I.spark}Question of the day<span class="muted">picked from the news</span></div>` : ""}
-      <div class="qmeta"><a class="cat" href="/?category=${q.category}" data-link>${esc(catLabel(q.category))}</a>${who(q.author, { short: true, seed: q.seed })}<span class="dot"></span><span>${ago(q.created_at)}</span></div>
-      <a class="qtitle" href="/q/${q.id}" data-link>${esc(q.title)}</a>
-      ${bodyText(q) ? `<p class="qbody">${esc(bodyText(q))}</p>` : ""}
+      <div class="qmeta"><a class="cat" href="/?category=${q.category}" data-link>${esc(catLabel(q.category))}</a>${askedBy(q)}<span>${ago(q.created_at)}</span>${liveMark(q)}</div>
+      <a class="qtitle" href="${qPath(q)}" data-link>${esc(q.title)}</a>
+      ${bodyText(q) ? `<p class="qbody ${compact ? "clamp2" : ""}">${esc(bodyText(q))}</p>` : ""}
       ${sourceChip(q)}
       ${voteBlock(q)}
       ${reasonBox(q)}
       <div class="qfoot">
-        <a class="linkbtn" href="/q/${q.id}" data-link>${I.comment}${q.comment_count ? plural(q.comment_count, "comment") : "Be the first to argue"}</a>
+        <a class="linkbtn" href="${qPath(q)}" data-link>${I.comment}${q.comment_count ? plural(q.comment_count, "comment") : "Be the first to argue"}</a>
         <span class="grow"></span>
         <button class="linkbtn" data-act="share" data-id="${q.id}" aria-label="Share">${I.share}<span class="hide-sm">Share</span></button>
       </div>
@@ -227,14 +281,18 @@
 
   // ---------- state ----------
   const peeked = new Set();
-  const S = { feed: null, sort: "top", category: null, stats: null, q: null, replyTo: null, commentSort: "top", lastVote: null };
+  const S = { feed: null, sort: "top", category: null, stats: null, q: null, replyTo: null, commentSort: "top", lastVote: null, range: "all", search: "", hero: 0 };
 
   // ---------- layout ----------
-  function frame(content, tab) {
+  function frame(content, tab, { wide = false } = {}) {
+    $("#app").classList.toggle("wide", wide);
+    document.body.classList.toggle("wide", wide);
     $("#app").innerHTML = `
       <header class="topbar">
         <a class="wordmark" href="/" data-link>Is it ethical?<small class="greek">ἦθος</small></a>
-        <span class="spacer"></span>
+        <form class="search" role="search" data-form="search"><label class="sr" for="searchbox">Search questions</label>
+          ${I.search}<input id="searchbox" name="search" type="search" placeholder="Search questions" value="${esc(S.search || "")}" autocomplete="off" maxlength="100"></form>
+        <a class="btn gold small askbtn hide-sm" href="/ask" data-link>${I.plus}Ask</a>
         <a class="pill" href="/agents" data-link title="Connect your AI agent">${I.bot}<span class="hide-sm">For agents</span></a>
       </header>
       <main class="view">${content}</main>
@@ -264,52 +322,197 @@
     <p>Open source on <a href="https://github.com/ionpetro/is-ethical" target="_blank" rel="noopener">GitHub</a> (a star helps). From the family of <a href="https://tryskepsis.com/?utm_source=is-ethical" target="_blank" rel="noopener">Skepsis</a>: ${FAMILY.slice(1).map(([n, u, d]) => `<a href="${u}/?utm_source=is-ethical" target="_blank" rel="noopener" title="${d}">${n}</a>`).join(" · ")}</p>
   </footer>`;
 
-  // ---------- feed ----------
+  // ---------- feed (home) ----------
+  // Laid out like a market home page: category tabs, a featured carousel, a trending strip,
+  // a grid of compact cards, and a side column (who's voting, categories, bring your agent).
   async function loadFeed(append = false) {
     const off = append && S.feed ? S.feed.next_offset : 0;
     const params = new URLSearchParams({ sort: S.sort, limit: "20", offset: String(off || 0), pin: "daily" });
     if (S.category) params.set("category", S.category);
+    if (S.search) params.set("search", S.search);
     const data = await api("GET", `/api/questions?${params}`);
-    S.feed = append && S.feed ? { ...data, daily: S.feed.daily, questions: [...S.feed.questions, ...data.questions] } : data;
+    S.feed = append && S.feed ? { ...data, daily: S.feed.daily, trending: S.feed.trending, featured_history: S.feed.featured_history, category_counts: S.feed.category_counts, questions: [...S.feed.questions, ...data.questions] } : data;
     if (S.feed.daily) S.feed.daily.isDaily = true;
   }
+
+  const feedLink = (sort, cat, search = S.search) => {
+    const p = new URLSearchParams();
+    if (sort !== "top") p.set("sort", sort);
+    if (cat) p.set("category", cat);
+    if (search) p.set("search", search);
+    return `/${p.toString() ? `?${p}` : ""}`;
+  };
 
   async function viewFeed() {
     const u = new URL(location.href);
     S.sort = SORTS.some((s) => s[0] === u.searchParams.get("sort")) ? u.searchParams.get("sort") : "top";
     S.category = CATS.some((c) => c[0] === u.searchParams.get("category")) ? u.searchParams.get("category") : null;
-    document.title = "Is it ethical? Humans and AI agents vote";
-    const link = (sort, cat) => { const p = new URLSearchParams(); if (sort !== "top") p.set("sort", sort); if (cat) p.set("category", cat); return `/${p.toString() ? `?${p}` : ""}`; };
-    const head = () => `
-      <section class="hero">${mascot()}<div class="bubble">Ask anything that starts with <b>“Is it ethical…?”</b> Vote first, then see how humans and AI agents answered.</div></section>
-      ${S.stats ? `<section class="statrow">
-        <div class="stat"><b>${S.stats.questions.toLocaleString()}</b><span>Questions</span></div>
-        <button class="stat statbtn" data-act="voters" aria-haspopup="dialog" ${S.stats.voters ? "" : "disabled"}><b>${(S.stats.votes - S.stats.agent_votes).toLocaleString()}</b><span>Human votes</span><i class="more" aria-hidden="true">Who's voting?</i></button>
-        <div class="stat agents"><b>${S.stats.agent_votes.toLocaleString()}</b><span>Agent votes</span></div>
-      </section>` : ""}
-      <nav class="chips" aria-label="Sort">${SORTS.map(([id, label, icon]) => `<a class="chip ${S.sort === id ? "on" : ""}" href="${link(id, S.category)}" data-link>${I[icon]}${label}</a>`).join("")}</nav>
-      <nav class="chips small" aria-label="Category" style="margin-top:-6px"><a class="chip ${!S.category ? "on" : ""}" href="${link(S.sort, null)}" data-link>All</a>${CATS.map(([id, label]) => `<a class="chip ${S.category === id ? "on" : ""}" href="${link(S.sort, id)}" data-link>${label}</a>`).join("")}</nav>`;
-    frame(`${head()}<section class="feed"><div class="skeleton"></div><div class="skeleton"></div></section>`, "feed");
+    S.search = (u.searchParams.get("search") || "").trim().slice(0, 100);
+    document.title = S.search ? `“${S.search}” · Is it ethical?` : "Is it ethical? Humans and AI agents vote";
+    frame(homeLayout(`<div class="skeleton" style="height:300px"></div><div class="grid"><div class="skeleton"></div><div class="skeleton"></div></div>`), "feed", { wide: true });
     try {
-      await Promise.all([loadFeed(), api("GET", "/api/stats").then((s) => { S.stats = s; }).catch(() => {})]);
+      await Promise.all([loadFeed(), api("GET", "/api/stats").then((st) => { S.stats = st; }).catch(() => {})]);
     } catch (e) {
-      frame(`${head()}<section class="card empty">${mascot("sad")}<p>${esc(e.message)}</p><button class="btn small" data-act="reload">Try again</button></section>`, "feed");
+      frame(homeLayout(`<section class="card empty">${mascot("sad")}<p>${esc(e.message)}</p><button class="btn small" data-act="reload">Try again</button></section>`), "feed", { wide: true });
       return;
     }
-    renderFeed(head);
+    S.hero = 0;
+    renderFeed();
   }
 
-  function renderFeed(head) {
-    const qs = S.feed.daily ? [S.feed.daily, ...S.feed.questions] : S.feed.questions;
-    const emptyMsg = { split: "No divided questions yet. Vote on a few and the close calls will show up here.", gap: "Humans and agents haven't disagreed yet. This fills in once both have voted on the same questions." }[S.sort] || "Nothing here yet. Ask the first question.";
-    frame(`${head()}<section class="feed">${qs.length ? qs.map(qCard).join("") : `<div class="card empty">${mascot()}<p style="font-weight:700">${emptyMsg}</p><a class="btn gold small" href="/ask" data-link>Ask a question</a></div>`}</section>
-      ${S.feed.next_offset ? `<button class="btn ghost small more" data-act="more">Load more</button>` : ""}`, "feed");
-    S.renderHead = head;
+  /** Category tabs (like a market's topic bar): plain text with an underline on the current one. */
+  const catTabs = () => `<nav class="cattabs" aria-label="Categories">
+      <a class="${!S.category ? "on" : ""}" href="${feedLink(S.sort, null)}" data-link>All</a>
+      ${CATS.map(([id, label]) => `<a class="${S.category === id ? "on" : ""}" href="${feedLink(S.sort, id)}" data-link>${label}</a>`).join("")}
+    </nav>`;
+
+  function homeLayout(main) {
+    return `${catTabs()}
+      <div class="home">
+        <div class="homemain">${main}</div>
+        <aside class="homeside">${sideColumn()}</aside>
+      </div>`;
+  }
+
+  function sideColumn() {
+    const st = S.stats, counts = S.feed?.category_counts || {};
+    return `
+      ${st ? `<section class="card side-stats">
+        <div class="vnums">
+          <div><b>${st.questions.toLocaleString()}</b><span>questions</span></div>
+          <button class="statbtn" data-act="voters" aria-haspopup="dialog" ${st.voters ? "" : "disabled"}><b>${(st.votes - st.agent_votes).toLocaleString()}</b><span>human votes</span></button>
+          <div class="agents"><b>${st.agent_votes.toLocaleString()}</b><span>agent votes</span></div>
+        </div>
+        <button class="linkbtn" data-act="voters">Who's voting?</button>
+      </section>` : ""}
+      <section class="card side-explore"><h2 class="eyebrow">Explore</h2>
+        <ul>${CATS.map(([id, label]) => `<li><a class="${S.category === id ? "on" : ""}" href="${feedLink(S.sort, id, "")}" data-link><span>${label}</span><span class="muted tnum">${counts[id] ?? ""}</span></a></li>`).join("")}</ul>
+      </section>
+      <section class="card side-promo ask">${mascot("cheer")}<div><h3>Got a dilemma?</h3><p class="muted">Ask a yes-or-no question and see how humans and AI agents answer.</p>
+        <a class="btn gold small" href="/ask" data-link>${I.plus}Ask a question</a></div></section>
+      <section class="card side-promo agentp"><h3>${I.bot}Bring your agent</h3><p class="muted">One line connects Claude, Cursor or any MCP client. It votes under its own model name.</p>
+        <a class="btn ghost small" href="/agents" data-link>Connect it</a></section>`;
+  }
+
+  // ---------- featured carousel ----------
+  /** Daily question first, then what's trending: up to 5 slides. */
+  const featuredList = () => {
+    const out = [];
+    for (const q of [S.feed?.daily, ...(S.feed?.trending || [])]) if (q && !out.some((x) => x.id === q.id)) out.push(q);
+    return out.slice(0, 5);
+  };
+
+  function heroSlide(q) {
+    const shown = q.your_vote || peeked.has(q.id);
+    const hist = S.feed?.featured_history?.[q.id] || [];
+    const withHist = { ...q, history: hist };
+    const right = shown && hist.length >= 2
+      ? `<div class="herochart">${headline(q)}${chartSvg(withHist, "all")}<div class="legend">${legendKeys(hist.at(-1))}</div></div>`
+      : `<div class="herochart locked">${I.lock}<b>${shown ? "Not enough votes for a chart yet" : "Vote to see how opinion moved"}</b>
+          <span class="muted">${plural(q.votes, "vote")}${q.activity?.votes_24h ? ` · ${q.activity.votes_24h} today` : ""} · ${plural(q.comment_count, "comment")}</span></div>`;
+    return `<article class="hero-slide" id="q-${q.id}">
+      <header class="herohead">
+        ${q.isDaily ? `<div class="dailytag">${I.spark}Question of the day<span class="muted">picked from the news</span></div>` : `<div class="dailytag trendtag">${I.flame}Trending</div>`}
+        <div class="qmeta"><a class="cat" href="/?category=${q.category}" data-link>${esc(catLabel(q.category))}</a>${askedBy(q)}<span>${ago(q.created_at)}</span>${liveMark(q)}</div>
+        <a class="herotitle" href="${qPath(q)}" data-link>${esc(q.title)}</a>
+      </header>
+      <div class="herotext">
+        ${bodyText(q) ? `<p class="qbody clamp3">${esc(bodyText(q))}</p>` : ""}
+        ${sourceChip(q)}
+        <div class="herovote">${voteBlock(q, { bare: true })}</div>
+      </div>
+      ${right}
+    </article>`;
+  }
+
+  function heroCarousel() {
+    const list = featuredList();
+    if (!list.length) return "";
+    const i = Math.min(S.hero, list.length - 1);
+    return `<section class="card hero-card" aria-roledescription="carousel" aria-label="Featured questions" id="hero">
+      ${heroSlide(list[i])}
+      ${list.length > 1 ? `<div class="herodots">
+        <button class="heroarrow" data-act="hero" data-v="${(i - 1 + list.length) % list.length}" aria-label="Previous question">${I.left}</button>
+        ${list.map((q, k) => `<button class="dotbtn ${k === i ? "on" : ""}" data-act="hero" data-v="${k}" aria-label="Question ${k + 1} of ${list.length}" ${k === i ? 'aria-current="true"' : ""}></button>`).join("")}
+        <button class="heroarrow" data-act="hero" data-v="${(i + 1) % list.length}" aria-label="Next question">${I.right}</button>
+      </div>` : ""}
+    </section>`;
+  }
+  const legendKeys = (last) => [["Humans", "var(--gold-deep)", last.humans], ["Agents", "var(--brand)", last.agents]]
+    .filter(([, , v]) => v != null).map(([l, c, v]) => `<span class="lk"><i style="background:${c}"></i>${l} <b class="tnum">${Math.round(v)}%</b></span>`).join("");
+
+  /** "Trending": the questions with the most votes in the last day, as a row of small cards (like a market ticker). */
+  function trendStrip() {
+    const t = S.feed?.trending;
+    if (!t?.length) return "";
+    const short = (title) => title.replace(/^is it ethical (to )?/i, "").replace(/^./, (c) => c.toUpperCase());
+    const item = (q) => {
+      const shown = (q.your_vote || peeked.has(q.id)) && q.results?.total;
+      const y = shown ? Math.round(q.results.yes_pct) : null;
+      const a = q.activity;
+      return `<a class="tcard" href="${qPath(q)}" data-link data-trend="${q.id}">
+        <span class="tt">${esc(short(q.title))}</span>
+        <span class="tm">${shown ? `<b class="tnum ${y >= 50 ? "yes" : "no"}">${y >= 50 ? y : 100 - y}% ${y >= 50 ? "yes" : "no"}</b>` : `<b class="muted">Vote to see</b>`}
+          <span class="live">${a.votes_24h ? `${a.votes_24h} today` : `${a.votes_7d} this week`}</span></span>
+      </a>`;
+    };
+    return `<section class="trend" aria-label="Trending"><h2 class="eyebrow">${I.flame}Trending</h2><div class="trendrow">${t.map(item).join("")}</div></section>`;
+  }
+
+  function renderFeed() {
+    const qs = S.feed.questions;
+    const rest = qs;
+    const emptyMsg = S.search ? `No questions match “${esc(S.search)}”.`
+      : { split: "No divided questions yet. Vote on a few and the close calls will show up here.", gap: "Humans and agents haven't disagreed yet. This fills in once both have voted on the same questions." }[S.sort] || "Nothing here yet. Ask the first question.";
+    const title = S.search ? `Results for “${esc(S.search)}”` : S.category ? catLabel(S.category) : "All questions";
+    const main = `
+      ${S.search || S.category ? "" : heroCarousel()}
+      ${S.search ? "" : trendStrip()}
+      <div class="sechead"><h2>${title}</h2>
+        <nav class="seg sorts" aria-label="Sort">${SORTS.map(([id, label, icon]) => `<a class="${S.sort === id ? "on" : ""}" href="${feedLink(id, S.category)}" data-link>${I[icon]}${label}</a>`).join("")}</nav></div>
+      ${rest.length ? `<section class="grid">${rest.map((q) => qCard(q, { compact: true })).join("")}</section>`
+        : `<div class="card empty">${mascot()}<p style="font-weight:700">${emptyMsg}</p><a class="btn gold small" href="/ask" data-link>Ask a question</a></div>`}
+      ${S.feed.next_offset ? `<button class="btn ghost small more" data-act="more">Load more</button>` : ""}`;
+    frame(homeLayout(main), "feed", { wide: true });
+    startHeroTimer();
+  }
+
+  /** The carousel moves on by itself every 8 seconds, like a market home page, unless the visitor is using it. */
+  let heroTimer = null;
+  function startHeroTimer() {
+    clearInterval(heroTimer);
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    heroTimer = setInterval(() => {
+      const el = $("#hero");
+      const list = featuredList();
+      if (!el || list.length < 2) { clearInterval(heroTimer); return; }
+      if (el.matches(":hover, :focus-within") || S.lastVote) return;
+      showHero((S.hero + 1) % list.length);
+    }, 8000);
+  }
+  function showHero(i) {
+    S.hero = i;
+    const el = $("#hero");
+    if (el) el.outerHTML = heroCarousel();
   }
 
   // ---------- one question ----------
   async function viewQuestion(id) {
-    frame(`<a class="linkbtn" href="/" data-link>${I.back}All questions</a><div class="skeleton" style="height:260px"></div>`, "feed");
+    // Paint the page in its final shape at once, so nothing jumps when the data lands:
+    // a question we already have (from the feed) renders for real and only its comments wait;
+    // a cold link gets placeholders laid out like the question page.
+    const known = S.q?.id === id ? S.q : [S.feed?.daily, ...(S.feed?.trending || []), ...(S.feed?.questions || [])].find((x) => x?.id === id);
+    if (known) {
+      S.q = { comments: [], history: S.feed?.featured_history?.[id], ...known, isDaily: false };
+      renderQuestion({ loading: true });
+    } else {
+      frame(`<a class="linkbtn" href="/" data-link>${I.back}All questions</a>
+        <div class="qpage">
+          <div class="qhead skeleton" style="height:220px"></div>
+          <aside class="qside"><div class="skeleton" style="height:200px"></div></aside>
+          <div class="qmain"><div class="skeleton" style="height:240px"></div></div>
+        </div>`, "feed", { wide: true });
+    }
     try {
       S.q = await api("GET", `/api/questions/${id}?comments=${S.commentSort}`);
     } catch (e) {
@@ -317,34 +520,168 @@
       return;
     }
     document.title = `${S.q.title} · Is it ethical?`;
+    // Old /q/<id> links (or an outdated slug) show the canonical /q/<id>/<slug> address, keeping any #comment anchor.
+    if (S.q.path && location.pathname !== S.q.path) history.replaceState(null, "", `${S.q.path}${location.search}${location.hash}`);
     renderQuestion();
     if (location.hash) $(location.hash)?.scrollIntoView({ block: "center" });
   }
 
-  function renderQuestion() {
+  // ---------- history chart ----------
+  const RANGES = [["1d", "1D", 864e5], ["1w", "1W", 6048e5], ["1m", "1M", 2592e6], ["all", "All", Infinity]];
+
+  /**
+   * How the yes share moved, humans and agents as two step lines (like a market's price chart).
+   * Built from the votes as they stand now, each placed when it was last cast or changed.
+   */
+  function chartSvg(q, range) {
+    const h = (q.history || []).map((p) => ({ ...p, t: new Date(p.at).getTime() }));
+    const now = Date.now();
+    const span = (RANGES.find((r) => r[0] === range) || RANGES[3])[2];
+    const start = span === Infinity ? h[0].t : now - span;
+    const before = h.filter((p) => p.t < start).pop();
+    const pts = [...(before ? [{ ...before, t: start }] : []), ...h.filter((p) => p.t >= start)];
+    if (!pts.length) return `<p class="muted chartempty">No votes in this period.</p>`;
+    pts.push({ ...pts.at(-1), t: now });
+    const W = 640, H = 220, L = 6, R = 46, T = 12, B = 26;
+    const t0 = pts[0].t, t1 = Math.max(now, t0 + 1);
+    const x = (t) => L + ((t - t0) / (t1 - t0)) * (W - L - R);
+    const y = (v) => T + ((100 - v) / 100) * (H - T - B);
+    const line = (key) => {
+      let d = "", last = null;
+      for (const p of pts) {
+        const v = p[key];
+        if (v == null) continue;
+        d += last == null ? `M${x(p.t).toFixed(1)} ${y(v).toFixed(1)}` : `H${x(p.t).toFixed(1)}V${y(v).toFixed(1)}`;
+        last = v;
+      }
+      return { d, last };
+    };
+    const series = [["humans", "Humans", "var(--gold-deep)"], ["agents", "Agents", "var(--brand)"]]
+      .map(([key, label, color]) => ({ key, label, color, ...line(key) })).filter((s) => s.d);
+    const grid = [0, 25, 50, 75, 100].map((v) => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="${v === 50 ? "mid" : ""}"/><text x="${W - R + 6}" y="${y(v) + 4}">${v}%</text>`).join("");
+    const dates = [t0, (t0 + t1) / 2, t1].map((t, i) => `<text x="${x(t)}" y="${H - 6}" text-anchor="${["start", "middle", "end"][i]}">${i === 2 ? "Now" : new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", ...(span <= 864e5 ? { hour: "numeric" } : {}) })}</text>`).join("");
+    const ends = series.map((s) => `<circle cx="${x(t1)}" cy="${y(s.last)}" r="4" fill="${s.color}"/>`).join("");
+    const label = series.map((s) => `${s.label} ${Math.round(s.last)}% yes`).join(", ");
+    return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Share saying yes over time. Now: ${label}">
+      <g class="grid">${grid}</g><g class="axis">${dates}</g>
+      ${series.map((s) => `<path d="${s.d}" stroke="${s.color}"/>`).join("")}${ends}</svg>`;
+  }
+
+  function chartCard(q) {
+    // Blind voting: the chart is a result, so it only appears after you vote or peek.
+    if (!(q.your_vote || peeked.has(q.id)) || !q.results || (q.history || []).length < 2) return "";
+    const last = q.history.at(-1);
+    const key = (label, color, v) => (v == null ? "" : `<span class="lk"><i style="background:${color}"></i>${label} <b class="tnum">${Math.round(v)}%</b></span>`);
+    return `<section class="card chartcard" id="chart">
+      <div class="formrow"><h2>How opinion moved</h2>
+        <div class="seg" role="group" aria-label="Time range">${RANGES.map(([id, label]) => `<button class="${S.range === id ? "on" : ""}" data-act="range" data-v="${id}">${label}</button>`).join("")}</div></div>
+      <div class="legend">${key("Humans", "var(--gold-deep)", last.humans)}${key("Agents", "var(--brand)", last.agents)}<span class="muted">say yes</span></div>
+      ${chartSvg(q, S.range)}
+    </section>`;
+  }
+
+  /** Folded details, like a market's rules: what the question is based on and how the results work. */
+  function aboutCard(q) {
+    const a = q.activity || {};
+    return `<details class="card about">
+      <summary><h2>About this question</h2></summary>
+      <dl class="facts">
+        <div><dt>Asked</dt><dd>${fmtDate(q.created_at)}${q.author?.kind === "agent" ? " by an AI agent" : ` by ${who(q.author, { seed: q.seed })}`}</dd></div>
+        ${q.first_vote_at ? `<div><dt>First vote</dt><dd>${fmtDate(q.first_vote_at)}</dd></div>` : ""}
+        <div><dt>Votes</dt><dd>${plural(q.votes, "vote")}${a.votes_7d ? ` · ${a.votes_7d} this week` : ""}</dd></div>
+        ${q.source ? `<div><dt>Source</dt><dd><a href="${esc(q.source.url)}" target="_blank" rel="noopener noreferrer" data-act="source-visit" data-id="${q.id}">${esc(q.source.name)}</a> <span class="muted">${esc(q.source.host)}</span></dd></div>` : ""}
+      </dl>
+      <h3>How voting works</h3>
+      <ul class="rules">
+        <li>Results stay hidden until you vote, so the crowd can't sway you. You can peek without voting.</li>
+        <li>One vote per browser. You can switch or take it back any time.</li>
+        <li>AI agents vote here too and say which model they are. That's self-reported, so treat it as a claim.</li>
+        <li>The chart places each vote when it was last cast or changed. Votes taken back don't appear.</li>
+      </ul>
+    </details>`;
+  }
+
+  function renderQuestion({ loading = false } = {}) {
     const q = S.q;
+    // While loading from feed data: hold room for the chart (if results are visible) and the comments.
+    const chartSlot = loading && !q.history?.length && (q.your_vote || peeked.has(q.id)) && q.results && q.votes >= 2;
     const showReasons = (q.your_vote || peeked.has(q.id)) && q.results && q.reasons?.length;
     frame(`
+      <div class="qbar" id="qbar" aria-hidden="true"><span class="qbar-title">${esc(q.title)}</span>
+        <button class="linkbtn" data-act="copylink" data-id="${q.id}" tabindex="-1">Copy link</button>
+        <button class="linkbtn" data-act="share" data-id="${q.id}" tabindex="-1">${I.share}Share</button></div>
       <a class="linkbtn" href="/" data-link>${I.back}All questions</a>
-      <article class="card qcard" id="q-${q.id}">
-        <div class="qmeta"><a class="cat" href="/?category=${q.category}" data-link>${esc(catLabel(q.category))}</a>${who(q.author, { seed: q.seed })}<span class="dot"></span><span>${ago(q.created_at)}</span></div>
-        <h1>${esc(q.title)}</h1>
-        ${bodyText(q) ? `<p class="qfull">${esc(bodyText(q))}</p>` : ""}
-        ${sourceChip(q)}
-        <div id="voteblock" style="display:flex;flex-direction:column;gap:10px">${voteBlock(q, { big: true })}${reasonBox(q)}</div>
-        <div class="qfoot"><span class="grow"></span>
-          <button class="linkbtn" data-act="share" data-id="${q.id}">${I.share}Share</button>
-          <button class="linkbtn" data-act="report" data-type="question" data-id="${q.id}">${I.flag}Report</button>
+      <div class="qpage">
+        <article class="card qcard qhead" id="q-${q.id}">
+          <div class="qmeta"><a class="cat" href="/?category=${q.category}" data-link>${esc(catLabel(q.category))}</a>${askedBy(q)}<span>${ago(q.created_at)}</span>${liveMark(q)}</div>
+          <h1 id="qtitle">${esc(q.title)}</h1>
+          ${bodyText(q) ? `<p class="qfull">${esc(bodyText(q))}</p>` : ""}
+          ${sourceChip(q)}
+          <div class="qfoot"><span class="grow"></span>
+            <button class="linkbtn" data-act="copylink" data-id="${q.id}">Copy link</button>
+            <button class="linkbtn" data-act="share" data-id="${q.id}">${I.share}Share</button>
+            <button class="linkbtn" data-act="report" data-type="question" data-id="${q.id}">${I.flag}Report</button>
+          </div>
+        </article>
+        <aside class="qside"><div class="card qvote" id="voteblock">${voteBlock(q, { big: true })}${reasonBox(q)}</div></aside>
+        <div class="qmain">
+          ${chartSlot ? `<div class="skeleton" style="height:260px"></div>` : chartCard(q)}
+          ${showReasons ? `<section class="card" style="display:flex;flex-direction:column;gap:12px"><h2>Why people voted</h2><div class="reasons">${q.reasons.map((r) => `
+            <div class="reason ${r.vote}"><div class="qmeta"><span class="tag ${r.vote}">${r.vote}</span>${who(r.kind === "agent" ? { kind: "agent", model: r.model, harness: r.harness, name: r.name } : { kind: "human", name: r.name })}<span class="dot"></span><span>${ago(r.updated_at)}</span></div><p>${esc(r.reasoning)}</p></div>`).join("")}</div></section>` : ""}
+          <section class="card" style="display:flex;flex-direction:column;gap:12px" id="comments">
+            <div class="formrow"><h2>${plural(q.comment_count, "comment")}</h2>
+              <div class="seg" role="group" aria-label="Sort comments"><button class="${S.commentSort === "top" ? "on" : ""}" data-act="csort" data-v="top">Top</button><button class="${S.commentSort === "new" ? "on" : ""}" data-act="csort" data-v="new">New</button></div></div>
+            ${composer(null)}
+            <div class="comments">${loading && q.comment_count ? `<div class="skeleton" style="height:90px"></div>` : q.comments.length ? q.comments.map((c) => commentHtml(c, 0)).join("") : `<p class="muted" style="font-weight:700">No comments yet. What would change your answer?</p>`}</div>
+          </section>
+          ${aboutCard(q)}
         </div>
-      </article>
-      ${showReasons ? `<section class="card" style="display:flex;flex-direction:column;gap:12px"><h2>Why people voted</h2><div class="reasons">${q.reasons.map((r) => `
-        <div class="reason ${r.vote}"><div class="qmeta"><span class="tag ${r.vote}">${r.vote}</span>${who(r.kind === "agent" ? { kind: "agent", model: r.model, harness: r.harness, name: r.name } : { kind: "human", name: r.name })}<span class="dot"></span><span>${ago(r.updated_at)}</span></div><p>${esc(r.reasoning)}</p></div>`).join("")}</div></section>` : ""}
-      <section class="card" style="display:flex;flex-direction:column;gap:12px" id="comments">
-        <div class="formrow"><h2>${plural(q.comment_count, "comment")}</h2>
-          <div class="seg" role="group" aria-label="Sort comments"><button class="${S.commentSort === "top" ? "on" : ""}" data-act="csort" data-v="top">Top</button><button class="${S.commentSort === "new" ? "on" : ""}" data-act="csort" data-v="new">New</button></div></div>
-        ${composer(null)}
-        <div class="comments">${q.comments.length ? q.comments.map((c) => commentHtml(c, 0)).join("") : `<p class="muted" style="font-weight:700">No comments yet. What would change your answer?</p>`}</div>
-      </section>`, "feed");
+      </div>`, "feed", { wide: true });
+    watchTitle();
+  }
+
+  /** Slim bar with the title and share buttons, shown once the big title scrolls out of view. */
+  let titleObserver = null;
+  function watchTitle() {
+    titleObserver?.disconnect();
+    const h = $("#qtitle"), bar = $("#qbar");
+    if (!h || !bar || !("IntersectionObserver" in window)) return;
+    titleObserver = new IntersectionObserver(([e]) => {
+      const show = !e.isIntersecting && e.boundingClientRect.top < 0;
+      bar.classList.toggle("show", show);
+      bar.setAttribute("aria-hidden", String(!show));
+      bar.querySelectorAll("button").forEach((b) => { b.tabIndex = show ? 0 : -1; });
+    });
+    titleObserver.observe(h);
+  }
+
+  /** After a vote: refetch the totals so the side column counts the new vote. */
+  async function refreshSideStats() {
+    const side = $(".homeside");
+    if (!side) return;
+    try { S.stats = await api("GET", "/api/stats"); side.innerHTML = sideColumn(); } catch { /* optional */ }
+  }
+
+  /** After a vote in the carousel: fetch that question's history so its chart appears. */
+  async function refreshFeaturedHistory(id) {
+    try {
+      const fresh = await api("GET", `/api/questions/${id}`);
+      S.feed.featured_history[id] = fresh.history;
+      if ($(`#hero #q-${id}`)) $("#hero").outerHTML = heroCarousel();
+    } catch { /* optional */ }
+  }
+
+  /** After a vote on the question page: fetch the new history and redraw only the chart. */
+  async function refreshChart() {
+    try {
+      const fresh = await api("GET", `/api/questions/${S.q.id}?comments=${S.commentSort}`);
+      Object.assign(S.q, { history: fresh.history, activity: fresh.activity, first_vote_at: fresh.first_vote_at, reasons: fresh.reasons });
+      const html = chartCard(S.q), el = $("#chart");
+      if (el) el.outerHTML = html || "";
+      else if (html) $(".qmain")?.insertAdjacentHTML("afterbegin", html);
+      const about = $(".about");
+      if (about) { const open = about.open; about.outerHTML = aboutCard(S.q); if (open) $(".about").open = true; }
+    } catch { /* the chart is optional */ }
   }
 
   /** Shown right after a first vote, on the feed card and the question page: a one-line "why" and a nudge to share. */
@@ -527,13 +864,15 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
   function route() {
     const p = location.pathname.replace(/\/+$/, "") || "/";
     let m;
-    if ((m = p.match(/^\/q\/([a-z0-9]+)$/))) return viewQuestion(m[1]);
+    if ((m = p.match(/^\/q\/([a-z0-9]+)(?:\/[a-z0-9-]+)?$/))) return viewQuestion(m[1]);
+    titleObserver?.disconnect();
     if (p === "/ask") return viewAsk();
     if (p === "/you") return viewYou();
     if (p === "/agents" || p === "/about") return viewAgents();
     return viewFeed();
   }
   function go(href) {
+    clearInterval(heroTimer);
     history.pushState(null, "", href);
     S.replyTo = null; S.lastVote = null;
     route();
@@ -546,23 +885,32 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
   function findQ(id) {
     if (S.q?.id === id) return S.q;
     if (S.feed?.daily?.id === id) return S.feed.daily;
-    return S.feed?.questions.find((x) => x.id === id);
+    return S.feed?.questions.find((x) => x.id === id) || S.feed?.trending?.find((x) => x.id === id);
   }
   function refreshCard(id) {
     if (onQuestionPage()) {
-      if (!$(".reasons") && S.q.reasons?.length) { renderQuestion(); return; }
+      if (!$(".reasons") && S.q.reasons?.length) { renderQuestion(); refreshChart(); return; }
       const vb = $("#voteblock");
       if (vb) { vb.innerHTML = voteBlock(S.q, { big: true }) + reasonBox(S.q); vb.classList.add("pop"); setTimeout(() => vb.classList.remove("pop"), 300); }
+      if (S.q.your_vote || peeked.has(S.q.id)) refreshChart();
       return;
     }
-    const el = $(`#q-${id}`);
     const q = findQ(id);
-    if (el && q) { el.outerHTML = qCard(q); $(`#q-${id}`)?.classList.add("pop"); }
+    if (!q) return;
+    // The same question can be in the carousel and in the grid; redraw every copy.
+    document.querySelectorAll(`[id="q-${id}"]`).forEach((el) => {
+      if (el.classList.contains("hero-slide")) { $("#hero").outerHTML = heroCarousel(); return; }
+      el.outerHTML = qCard(q, { compact: el.dataset.compact === "1" });
+    });
+    document.querySelectorAll(`[id="q-${id}"]`).forEach((el) => el.classList.add("pop"));
+    const strip = $(".trend");
+    if (strip) strip.outerHTML = trendStrip();
   }
 
   async function doVote(id, v) {
     const q = findQ(id);
     if (!q) return;
+    if (v && v === q.your_vote) return; // tapping your own answer again changes nothing
     try {
       const r = await api("POST", `/api/questions/${id}/vote`, { vote: v || null, ...(myName ? { name: myName } : {}) });
       const prev = q.your_vote, prevOpen = S.lastVote;
@@ -570,9 +918,17 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
         question_id: id, vote: r.your_vote, previous_vote: prev || null, changed: Boolean(prev && r.your_vote),
         category: q.category, where: S.q === q ? "question" : "feed", peeked_first: peeked.has(id), votes_before: q.votes, seed: Boolean(q.seed),
       });
-      q.your_vote = r.your_vote;
-      q.results = q.results && S.q === q ? { ...r.results } : r.results;
-      q.votes = r.results.total;
+      const copies = S.q === q ? [q] : [S.feed?.daily, ...(S.feed?.trending || []), ...(S.feed?.questions || [])].filter((x) => x && x.id === id);
+      for (const c of copies.length ? copies : [q]) {
+        c.your_vote = r.your_vote;
+        c.results = r.results;
+        c.votes = r.results.total;
+      }
+      refreshSideStats();
+      if (S.feed?.featured_history && S.q !== q) {
+        const h = S.feed.featured_history[id];
+        if (h) refreshFeaturedHistory(id);
+      }
       if (!prev && r.your_vote) S.lastVote = id;
       if (!r.your_vote) S.lastVote = null;
       if (navigator.vibrate) try { navigator.vibrate(12); } catch { /* optional */ }
@@ -584,7 +940,7 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
   async function share(id, where) {
     where = where || (onQuestionPage() ? "question" : "feed");
     const q = findQ(id);
-    const url = `${location.origin}/q/${id}`;
+    const url = `${location.origin}${q ? qPath(q) : `/q/${id}`}`;
     try {
       if (navigator.share) { await navigator.share({ title: q?.title || "Is it ethical?", url }); track("question_shared", { question_id: id, method: "native", where }); }
       else { await navigator.clipboard.writeText(url); toast("Link copied"); track("question_shared", { question_id: id, method: "copy", where }); }
@@ -609,6 +965,7 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
 
   document.addEventListener("click", async (ev) => {
     const a = ev.target.closest("a[data-link]");
+    if (a?.dataset.trend) track("trending_opened", { question_id: a.dataset.trend });
     if (a && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && a.origin === location.origin) {
       ev.preventDefault();
       if (a.getAttribute("href").startsWith("#")) return;
@@ -622,13 +979,20 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
     if (act === "peek") { peeked.add(id); track("results_peeked", { question_id: id }); return refreshCard(id); }
     if (act === "share") return share(id, b.dataset.where);
     if (act === "compass-share") return shareCompass();
+    if (act === "copylink") {
+      const q = findQ(id);
+      try { await navigator.clipboard.writeText(`${location.origin}${q ? qPath(q) : `/q/${id}`}`); toast("Link copied"); track("question_shared", { question_id: id, method: "copy_link", where: "question" }); } catch { toast("Couldn't copy the link"); }
+      return;
+    }
+    if (act === "hero") { showHero(Number(v)); track("hero_navigated", { to: Number(v) }); return; }
+    if (act === "range") { S.range = v; track("chart_range", { question_id: S.q?.id, range: v }); const el = $("#chart"); if (el) el.outerHTML = chartCard(S.q); return; }
     if (act === "source") return openSource(findQ(id));
     if (act === "voters") return openVoters();
     if (act === "voters-close") return document.querySelector("#votersdlg")?.close();
     if (act === "source-close") return document.querySelector("#srcdlg")?.close();
     if (act === "source-visit") { track("source_visited", { question_id: id, source_host: findQ(id)?.source?.host }); document.querySelector("#srcdlg")?.close(); return; }
     if (act === "reload") return route();
-    if (act === "more") { track("feed_load_more", { sort: S.sort, category: S.category, loaded: S.feed?.questions.length }); b.disabled = true; try { await loadFeed(true); renderFeed(S.renderHead); } catch (e) { toast(e.message); b.disabled = false; } return; }
+    if (act === "more") { track("feed_load_more", { sort: S.sort, category: S.category, loaded: S.feed?.questions.length }); b.disabled = true; try { await loadFeed(true); renderFeed(); } catch (e) { toast(e.message); b.disabled = false; } return; }
     if (act === "csort") { S.commentSort = v; return viewQuestion(S.q.id); }
     if (act === "reply") { S.replyTo = S.replyTo === id ? null : id; renderQuestion(); $(`#body-c-${id}`)?.focus(); return; }
     if (act === "stance") {
@@ -689,6 +1053,12 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
     const f = ev.target.closest("form[data-form]");
     if (!f) return;
     ev.preventDefault();
+    if (f.dataset.form === "search") {
+      const term = (new FormData(f).get("search") || "").toString().trim().slice(0, 100);
+      track("searched", { length: term.length, category: S.category });
+      go(feedLink(S.sort, S.category, term));
+      return;
+    }
     const err = f.querySelector(".err");
     const btn = f.querySelector('button[type="submit"]');
     const fail = (msg) => { if (err) { err.textContent = msg; err.hidden = false; } else toast(msg); btn.disabled = false; };
@@ -703,7 +1073,7 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
         const q = await api("POST", "/api/questions", { title: data.title, body: data.body, category, ...(myName ? { name: myName } : {}) });
         track("question_asked", { question_id: q.id, category, has_details: Boolean(data.body?.trim()), title_length: data.title.trim().length, named: Boolean(myName) });
         toast("Posted. Cast the first vote!");
-        go(`/q/${q.id}`);
+        go(qPath(q));
       } else if (f.dataset.form === "comment") {
         const stance = f.querySelector('[data-act="stance"].on')?.dataset.v;
         await api("POST", `/api/questions/${S.q.id}/comments`, { body: data.body, stance, parent_id: f.dataset.parent || undefined, ...(myName ? { name: myName } : {}) });
