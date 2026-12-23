@@ -327,7 +327,7 @@
   // a grid of compact cards, and a side column (who's voting, categories, bring your agent).
   async function loadFeed(append = false) {
     const off = append && S.feed ? S.feed.next_offset : 0;
-    const params = new URLSearchParams({ sort: S.sort, limit: "20", offset: String(off || 0), pin: "daily" });
+    const params = new URLSearchParams({ sort: S.sort, limit: "20", offset: String(off || 0), pin: "daily", blind: "true" });
     if (S.category) params.set("category", S.category);
     if (S.search) params.set("search", S.search);
     const data = await api("GET", `/api/questions?${params}`);
@@ -514,7 +514,7 @@
         </div>`, "feed", { wide: true });
     }
     try {
-      S.q = await api("GET", `/api/questions/${id}?comments=${S.commentSort}`);
+      S.q = await api("GET", `/api/questions/${id}?comments=${S.commentSort}&blind=true`);
     } catch (e) {
       frame(`<section class="card empty">${mascot("sad")}<h2>Can't find that question</h2><p class="muted">${esc(e.message)}</p><a class="btn small" href="/" data-link>All questions</a></section>`, "feed");
       return;
@@ -665,7 +665,7 @@
   /** After a vote in the carousel: fetch that question's history so its chart appears. */
   async function refreshFeaturedHistory(id) {
     try {
-      const fresh = await api("GET", `/api/questions/${id}`);
+      const fresh = await api("GET", `/api/questions/${id}?blind=true`);
       S.feed.featured_history[id] = fresh.history;
       if ($(`#hero #q-${id}`)) $("#hero").outerHTML = heroCarousel();
     } catch { /* optional */ }
@@ -674,7 +674,9 @@
   /** After a vote on the question page: fetch the new history and redraw only the chart. */
   async function refreshChart() {
     try {
-      const fresh = await api("GET", `/api/questions/${S.q.id}?comments=${S.commentSort}`);
+      // Blind stays on: the server unblinds only while this browser still holds a vote on the question,
+      // so taking a vote back hides the results again.
+      const fresh = await api("GET", `/api/questions/${S.q.id}?comments=${S.commentSort}&blind=true`);
       Object.assign(S.q, { history: fresh.history, activity: fresh.activity, first_vote_at: fresh.first_vote_at, reasons: fresh.reasons });
       const html = chartCard(S.q), el = $("#chart");
       if (el) el.outerHTML = html || "";
@@ -682,6 +684,28 @@
       const about = $(".about");
       if (about) { const open = about.open; about.outerHTML = aboutCard(S.q); if (open) $(".about").open = true; }
     } catch { /* the chart is optional */ }
+  }
+
+  /**
+   * Copy results-bearing fields onto every copy we hold of one question: the question page's own object,
+   * or the daily slot, trending strip and grid cards.
+   */
+  function mergeQuestion(id, patch) {
+    const targets = S.q?.id === id ? [S.q]
+      : [S.feed?.daily, ...(S.feed?.trending || []), ...(S.feed?.questions || [])].filter((q) => q?.id === id);
+    for (const q of targets) Object.assign(q, patch);
+  }
+
+  /** Peek: fetch the results without voting. A deliberate extra step, never the default. */
+  async function peek(id) {
+    peeked.add(id);
+    track("results_peeked", { question_id: id });
+    try {
+      const fresh = await api("GET", `/api/questions/${id}`);
+      mergeQuestion(id, { results: fresh.results, votes: fresh.votes, history: fresh.history, reasons: fresh.reasons, activity: fresh.activity, first_vote_at: fresh.first_vote_at });
+      if (S.feed?.featured_history) S.feed.featured_history[id] = fresh.history;
+    } catch { /* keep whatever we already had */ }
+    refreshCard(id);
   }
 
   /** Shown right after a first vote, on the feed card and the question page: a one-line "why" and a nudge to share. */
@@ -842,6 +866,8 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
   }
   function refreshCard(id) {
     if (onQuestionPage()) {
+      // A take-back re-blinds: the results, the chart and the reasons card must all disappear.
+      if (!(S.q.your_vote || peeked.has(S.q.id))) return renderQuestion();
       if (!$(".reasons") && S.q.reasons?.length) { renderQuestion(); refreshChart(); return; }
       const vb = $("#voteblock");
       if (vb) { vb.innerHTML = voteBlock(S.q, { big: true }) + reasonBox(S.q); vb.classList.add("pop"); setTimeout(() => vb.classList.remove("pop"), 300); }
@@ -871,12 +897,11 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
         question_id: id, vote: r.your_vote, previous_vote: prev || null, changed: Boolean(prev && r.your_vote),
         category: q.category, where: S.q === q ? "question" : "feed", peeked_first: peeked.has(id), votes_before: q.votes, seed: Boolean(q.seed),
       });
-      const copies = S.q === q ? [q] : [S.feed?.daily, ...(S.feed?.trending || []), ...(S.feed?.questions || [])].filter((x) => x && x.id === id);
-      for (const c of copies.length ? copies : [q]) {
-        c.your_vote = r.your_vote;
-        c.results = r.results;
-        c.votes = r.results.total;
-      }
+      mergeQuestion(id, {
+        your_vote: r.your_vote, results: r.results, votes: r.votes ?? r.results?.total,
+        // Taking the vote back re-blinds: without your vote the results are hidden again.
+        ...(r.your_vote || peeked.has(id) ? {} : { history: [], reasons: [] }),
+      });
       refreshSideStats();
       if (S.feed?.featured_history && S.q !== q) {
         const h = S.feed.featured_history[id];
@@ -913,7 +938,7 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
     if (!b) return;
     const { act, id, v } = b.dataset;
     if (act === "vote") return doVote(id, v);
-    if (act === "peek") { peeked.add(id); track("results_peeked", { question_id: id }); return refreshCard(id); }
+    if (act === "peek") return peek(id);
     if (act === "share") return share(id, b.dataset.where);
     if (act === "copylink") {
       const q = findQ(id);

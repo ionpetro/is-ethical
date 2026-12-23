@@ -387,6 +387,68 @@ test("vote history and activity: built from current votes, hidden in blind mode"
   assert.deepEqual(feed.json.trending.map((x) => x.id), [q.json.id]);
 });
 
+test("blind is the default on the markdown question view; ?blind=false opts out", async () => {
+  const { call } = mk();
+  const { json: q } = await call("POST", "/api/questions", { body: { title: "Is it ethical to answer a survey dishonestly" } });
+  await call("POST", `/api/questions/${q.id}/vote`, { key: "h1", body: { vote: "yes", reasoning: "Consent first." } });
+  // Without a blind parameter an agent reading the page gets the question, not the crowd's answer.
+  const blind = await call("GET", `/q/${q.id}`, { headers: { accept: "text/markdown" } });
+  assert.match(blind.body, /_Results hidden \(blind mode\)\. Vote first, then read them\._/);
+  assert.doesNotMatch(blind.body, /% yes/);
+  assert.doesNotMatch(blind.body, /Consent first\./);
+  // Explicit opt-out still works, and ?blind=1 keeps hiding.
+  assert.match((await call("GET", `/q/${q.id}?blind=false`, { headers: { accept: "text/markdown" } })).body, /100% yes/);
+  assert.match((await call("GET", `/q/${q.id}?blind=1`, { headers: { accept: "text/markdown" } })).body, /_Results hidden/);
+});
+
+test("blind by default, per question: voting on one never unblinds another (negative control)", async () => {
+  const { call } = mk();
+  const a = await call("POST", "/api/questions", { body: { title: "Is it ethical to recycle a stranger's returnables" } });
+  const b = await call("POST", "/api/questions", { body: { title: "Is it ethical to split a bill unevenly on purpose" } });
+  await call("POST", `/api/questions/${a.json.id}/vote`, { key: "v1", body: { vote: "yes", reasoning: "It is litter otherwise." } });
+  await call("POST", `/api/questions/${b.json.id}/vote`, { key: "v2", body: { vote: "no" } });
+
+  // v1 voted on a: sees a's results, but b (where they never voted) stays fully hidden.
+  const seen = await call("GET", `/api/questions/${a.json.id}?blind=true`, { key: "v1" });
+  assert.equal(seen.json.results.yes, 1);
+  const other = await call("GET", `/api/questions/${b.json.id}?blind=true`, { key: "v1" });
+  assert.equal(other.json.results, null);
+  assert.deepEqual(other.json.history, []);
+  assert.deepEqual(other.json.reasons, []);
+  assert.equal(other.json.activity.yes_pct_change_7d, null);
+
+  // The list endpoint obeys the same rule per question.
+  const list = await call("GET", "/api/questions?blind=true", { key: "v1" });
+  const byId = Object.fromEntries(list.json.questions.map((x) => [x.id, x.results]));
+  assert.equal(byId[a.json.id].yes, 1);
+  assert.equal(byId[b.json.id], null);
+
+  // Taking the vote back re-blinds the question, and a request with no voter key sees nothing.
+  await call("POST", `/api/questions/${a.json.id}/vote`, { key: "v1", body: { vote: null } });
+  assert.equal((await call("GET", `/api/questions/${a.json.id}?blind=true`, { key: "v1" })).json.results, null);
+  assert.equal((await call("GET", `/api/questions/${a.json.id}?blind=true`)).json.results, null);
+});
+
+test("a vote: null from someone who never voted hands over no results (blind bypass)", async () => {
+  const { call } = mk();
+  const { json: q } = await call("POST", "/api/questions", { body: { title: "Is it ethical to peek by unvoting" } });
+  await call("POST", `/api/questions/${q.id}/vote`, { key: "h1", body: { vote: "yes", reasoning: "Secret ballot." } });
+  // Negative control: h2 never voted; "taking back" a vote they don't have must return no tally.
+  const peek = await call("POST", `/api/questions/${q.id}/vote`, { key: "h2", body: { vote: null } });
+  assert.equal(peek.status, 200);
+  assert.equal(peek.json.results, null);
+  assert.equal(peek.json.your_vote, null);
+  // A genuine take-back also returns no tally (the voter just re-blinded themselves), but the
+  // public vote count stays in the response.
+  const back = await call("POST", `/api/questions/${q.id}/vote`, { key: "h1", body: { vote: null } });
+  assert.equal(back.json.results, null);
+  assert.equal(back.json.votes, 0); // h1's vote is gone; the count reflects the question after the take-back
+  // And a real vote still returns the full tally, as before.
+  const fresh = await call("POST", `/api/questions/${q.id}/vote`, { key: "h3", body: { vote: "no" } });
+  assert.equal(fresh.json.results.no, 1);
+  assert.equal(fresh.json.votes, 1);
+});
+
 test("home page data: search, category counts and featured history (hidden in blind mode)", async () => {
   const { call } = mk();
   const a = await call("POST", "/api/questions", { body: { title: "Is it ethical to keep found money", category: "money" } });
