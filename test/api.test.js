@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { handle, ogResponse } from "../lib/http.js";
 import { memoryStore } from "../lib/store-memory.js";
-import { tally, rank, dailyQuestion, questionSource, modelStats, parseQuestion, parseAuthor, threadComments, voterSummary, slugify, voteHistory, activity, trending } from "../lib/core.js";
+import { tally, rank, dailyQuestion, questionSource, modelStats, parseQuestion, parseAuthor, threadComments, voterSummary, slugify, voteHistory, activity, trending, annotations, reasonsBySide } from "../lib/core.js";
 
 const mk = () => {
   const store = memoryStore();
@@ -385,6 +385,205 @@ test("vote history and activity: built from current votes, hidden in blind mode"
   assert.equal(blind.json.activity.yes_pct_change_7d, null);
   const feed = await call("GET", "/api/questions?pin=daily", { key: "h9" });
   assert.deepEqual(feed.json.trending.map((x) => x.id), [q.json.id]);
+});
+
+test("blind is the default on the markdown question view; ?blind=false opts out", async () => {
+  const { call } = mk();
+  const { json: q } = await call("POST", "/api/questions", { body: { title: "Is it ethical to answer a survey dishonestly" } });
+  await call("POST", `/api/questions/${q.id}/vote`, { key: "h1", body: { vote: "yes", reasoning: "Consent first." } });
+  // Without a blind parameter an agent reading the page gets the question, not the crowd's answer.
+  const blind = await call("GET", `/q/${q.id}`, { headers: { accept: "text/markdown" } });
+  assert.match(blind.body, /_Results hidden \(blind mode\)\. Vote first, then read them\._/);
+  assert.doesNotMatch(blind.body, /% yes/);
+  assert.doesNotMatch(blind.body, /Consent first\./);
+  // Explicit opt-out still works, and ?blind=1 keeps hiding.
+  assert.match((await call("GET", `/q/${q.id}?blind=false`, { headers: { accept: "text/markdown" } })).body, /100% yes/);
+  assert.match((await call("GET", `/q/${q.id}?blind=1`, { headers: { accept: "text/markdown" } })).body, /_Results hidden/);
+});
+
+test("blind by default, per question: voting on one never unblinds another (negative control)", async () => {
+  const { call } = mk();
+  const a = await call("POST", "/api/questions", { body: { title: "Is it ethical to recycle a stranger's returnables" } });
+  const b = await call("POST", "/api/questions", { body: { title: "Is it ethical to split a bill unevenly on purpose" } });
+  await call("POST", `/api/questions/${a.json.id}/vote`, { key: "v1", body: { vote: "yes", reasoning: "It is litter otherwise." } });
+  await call("POST", `/api/questions/${b.json.id}/vote`, { key: "v2", body: { vote: "no" } });
+
+  // v1 voted on a: sees a's results, but b (where they never voted) stays fully hidden.
+  const seen = await call("GET", `/api/questions/${a.json.id}?blind=true`, { key: "v1" });
+  assert.equal(seen.json.results.yes, 1);
+  const other = await call("GET", `/api/questions/${b.json.id}?blind=true`, { key: "v1" });
+  assert.equal(other.json.results, null);
+  assert.deepEqual(other.json.history, []);
+  assert.deepEqual(other.json.reasons, []);
+  assert.equal(other.json.activity.yes_pct_change_7d, null);
+
+  // The list endpoint obeys the same rule per question.
+  const list = await call("GET", "/api/questions?blind=true", { key: "v1" });
+  const byId = Object.fromEntries(list.json.questions.map((x) => [x.id, x.results]));
+  assert.equal(byId[a.json.id].yes, 1);
+  assert.equal(byId[b.json.id], null);
+
+  // Taking the vote back re-blinds the question, and a request with no voter key sees nothing.
+  await call("POST", `/api/questions/${a.json.id}/vote`, { key: "v1", body: { vote: null } });
+  assert.equal((await call("GET", `/api/questions/${a.json.id}?blind=true`, { key: "v1" })).json.results, null);
+  assert.equal((await call("GET", `/api/questions/${a.json.id}?blind=true`)).json.results, null);
+});
+
+test("a vote: null from someone who never voted hands over no results (blind bypass)", async () => {
+  const { call } = mk();
+  const { json: q } = await call("POST", "/api/questions", { body: { title: "Is it ethical to peek by unvoting" } });
+  await call("POST", `/api/questions/${q.id}/vote`, { key: "h1", body: { vote: "yes", reasoning: "Secret ballot." } });
+  // Negative control: h2 never voted; "taking back" a vote they don't have must return no tally.
+  const peek = await call("POST", `/api/questions/${q.id}/vote`, { key: "h2", body: { vote: null } });
+  assert.equal(peek.status, 200);
+  assert.equal(peek.json.results, null);
+  assert.equal(peek.json.your_vote, null);
+  // A genuine take-back also returns no tally (the voter just re-blinded themselves), but the
+  // public vote count stays in the response.
+  const back = await call("POST", `/api/questions/${q.id}/vote`, { key: "h1", body: { vote: null } });
+  assert.equal(back.json.results, null);
+  assert.equal(back.json.votes, 0); // h1's vote is gone; the count reflects the question after the take-back
+  // And a real vote still returns the full tally, as before.
+  const fresh = await call("POST", `/api/questions/${q.id}/vote`, { key: "h3", body: { vote: "no" } });
+  assert.equal(fresh.json.results.no, 1);
+  assert.equal(fresh.json.votes, 1);
+});
+
+test("your_vote_at: the time of your own current vote, and nobody else's", async () => {
+  const { call } = mk();
+  const { json: q } = await call("POST", "/api/questions", { body: { title: "Is it ethical to gene-edit mosquitoes" } });
+  await call("POST", `/api/questions/${q.id}/vote`, { key: "v1", body: { vote: "yes" } });
+  const mine = await call("GET", `/api/questions/${q.id}`, { key: "v1" });
+  assert.match(mine.json.your_vote_at, /^\d{4}-\d{2}-\d{2}T/);
+  // A different voter gets their own (absent) stamp, never v1's.
+  const theirs = await call("GET", `/api/questions/${q.id}`, { key: "v2" });
+  assert.equal(theirs.json.your_vote_at, null);
+  assert.equal(theirs.json.your_vote, null);
+  // Changing the vote moves the stamp; taking it back clears it.
+  await call("POST", `/api/questions/${q.id}/vote`, { key: "v1", body: { vote: "no" } });
+  const changed = await call("GET", `/api/questions/${q.id}`, { key: "v1" });
+  assert.equal(changed.json.your_vote, "no");
+  assert.ok(changed.json.your_vote_at >= mine.json.your_vote_at);
+  await call("POST", `/api/questions/${q.id}/vote`, { key: "v1", body: { vote: null } });
+  assert.equal((await call("GET", `/api/questions/${q.id}`, { key: "v1" })).json.your_vote_at, null);
+});
+
+test("annotations: each reason sits at the yes share that stood when it was written", () => {
+  const history = [
+    { at: "2026-12-01T10:00:00Z", everyone: 100 },
+    { at: "2026-12-02T10:00:00Z", everyone: 50 },
+    { at: "2026-12-03T10:00:00Z", everyone: 66.7 },
+  ];
+  const reasons = [ // newest first, as the API returns them
+    { vote: "no", updated_at: "2026-12-03T11:00:00Z", reasoning: "b" },
+    { vote: "yes", updated_at: "2026-12-02T11:00:00Z", reasoning: "a" },
+    { vote: "no", updated_at: "2026-12-03T09:00:00Z", reasoning: "c" }, // written between the 2nd and 3rd vote
+  ];
+  assert.deepEqual(annotations(history, reasons).map((a) => [a.vote, a.pct]), [["yes", 50], ["no", 50], ["no", 66.7]]);
+  // Negative controls: a reason older than the first vote clamps to the first point, never throws or falls off;
+  // a row with an impossible vote is dropped; no history means nothing to annotate; the list is capped.
+  assert.deepEqual(annotations(history, [{ vote: "yes", updated_at: "2026-11-01T00:00:00Z", reasoning: "x" }]).map((a) => a.pct), [100]);
+  assert.deepEqual(annotations(history, [{ vote: "maybe", updated_at: "2026-12-02T11:00:00Z", reasoning: "x" }]), []);
+  assert.deepEqual(annotations([], reasons), []);
+  const many = Array.from({ length: 20 }, (_, i) => ({ vote: "yes", updated_at: `2026-12-03T10:0${i % 10}:00Z`, reasoning: String(i) }));
+  assert.equal(annotations(history, many).length, 12);
+  // the original index survives, so the chart can point back at the row it came from
+  assert.deepEqual(annotations(history, reasons).map((a) => a.index), [1, 2, 0]);
+});
+
+test("reasonsBySide: each justification filed under the answer it supports", () => {
+  const reasons = [ // newest first, as the API returns them
+    { vote: "no", reasoning: "b" }, { vote: "yes", reasoning: "a" }, { vote: "no", reasoning: "c" },
+  ];
+  const g = reasonsBySide(reasons);
+  assert.deepEqual(g.yes.map((x) => x.reasoning), ["a"]);
+  assert.deepEqual(g.no.map((x) => x.reasoning), ["b", "c"]);
+  // the original index survives so the chart's dots can still point at rows
+  assert.deepEqual(g.no.map((x) => x.index), [0, 2]);
+  // negative controls: an impossible vote value is dropped, not filed; missing input gives empty groups
+  assert.deepEqual(reasonsBySide([{ vote: "maybe", reasoning: "x" }]), { yes: [], no: [] });
+  assert.deepEqual(reasonsBySide(null), { yes: [], no: [] });
+});
+
+test("changing your vote clears the reason that argued for the old side", async () => {
+  const { call } = mk();
+  const { json: q } = await call("POST", "/api/questions", { body: { title: "Is it ethical to photocopy a book you own" } });
+  await call("POST", `/api/questions/${q.id}/vote`, { key: "v1", body: { vote: "yes", reasoning: "I paid for it once." } });
+  await call("POST", `/api/questions/${q.id}/vote`, { key: "v1", body: { vote: "no" } });
+  const g = await call("GET", `/api/questions/${q.id}`, { key: "v2" });
+  assert.deepEqual(g.json.reasons, []); // the old reason argued for yes; it must not follow the new vote
+});
+
+test("resolution criteria and dates are pinned at question creation", async () => {
+  const { call, store } = mk();
+  const body = {
+    title: "Is it ethical to sign a relative up for a free trial",
+    resolution_criteria: "Settled yes if the company changes its default settings; no if it does not.",
+    closes_at: "2027-06-30",
+    resolves_at: "2027-07-15",
+  };
+  const ok = await call("POST", "/api/questions", { body });
+  assert.equal(ok.status, 201);
+  assert.equal(ok.json.resolution_criteria, body.resolution_criteria);
+  // a bare date means the end of that day, UTC
+  assert.equal(ok.json.closes_at, "2027-06-30T23:59:59.999Z");
+  assert.equal(ok.json.resolves_at, "2027-07-15T23:59:59.999Z");
+  const got = await call("GET", `/api/questions/${ok.json.id}?blind=true`);
+  assert.equal(got.json.resolution_criteria, body.resolution_criteria); // criteria is part of the question: readable blind
+  assert.equal(got.json.closes_at, "2027-06-30T23:59:59.999Z");
+
+  // negative controls: every bad input is rejected with 400, nothing is stored
+  for (const [patch, why] of [
+    [{ resolution_criteria: "too short" }, "criteria below 10 chars"],
+    [{ resolution_criteria: "x".repeat(1001) }, "criteria over 1000 chars"],
+    [{ closes_at: "2020-01-01" }, "close date in the past"],
+    [{ closes_at: "June 30" }, "close date not a date"],
+    [{ closes_at: "2027-02-30" }, "impossible date"],
+    [{ closes_at: "2027-06-30", resolves_at: "2027-06-01" }, "resolution before close"],
+  ]) {
+    const r = await call("POST", "/api/questions", { body: { ...body, ...patch } });
+    assert.equal(r.status, 400, why);
+  }
+  // whitespace and line breaks in the criteria are cleaned
+  const cleaned = await call("POST", "/api/questions", { body: { title: "Is it ethical to test the criteria cleaning", resolution_criteria: "Settled   yes\n\nif the law changes." } });
+  assert.equal(cleaned.json.resolution_criteria, "Settled yes\n\nif the law changes.");
+});
+
+test("a closed question takes no votes and shows its results to everyone", async () => {
+  const { call, store } = mk();
+  const { json: q } = await call("POST", "/api/questions", { body: { title: "Is it ethical to closed-test voting" } });
+  await call("POST", `/api/questions/${q.id}/vote`, { key: "h1", body: { vote: "yes", reasoning: "Before the close." } });
+  // a question whose close date has passed (planted directly, no sleeping in tests)
+  await store.patchQuestion(q.id, { closes_at: new Date(Date.now() - 1000).toISOString() });
+  const late = await call("POST", `/api/questions/${q.id}/vote`, { key: "h2", body: { vote: "no" } });
+  assert.equal(late.status, 403);
+  assert.equal(late.json.error.code, "closed");
+  // a pre-close voter can't retract after the close either: that would rewrite the settled result
+  const retract = await call("POST", `/api/questions/${q.id}/vote`, { key: "h1", body: { vote: null } });
+  assert.equal(retract.status, 403);
+  assert.equal((await call("GET", `/api/questions/${q.id}?blind=true`, { key: "h9" })).json.results.yes, 1); // settled record: visible
+  // comments stay open after the close
+  assert.equal((await call("POST", `/api/questions/${q.id}/comments`, { key: "h2", body: { body: "Voting closed but talk continues." } })).status, 201);
+});
+
+test("a closes_at arriving as a Date (the Postgres shape) closes voting instead of crashing", async () => {
+  const { call, store } = mk();
+  const { json: q } = await call("POST", "/api/questions", { body: { title: "Is it ethical to store dates as strings" } });
+  await call("POST", `/api/questions/${q.id}/vote`, { key: "h1", body: { vote: "yes" } });
+  // The Postgres driver hands timestamptz columns back as JS Date objects; the memory store
+  // returns strings, so tests would miss this. Replicate the pg shape.
+  const getQuestion = store.getQuestion.bind(store);
+  store.getQuestion = async (id) => {
+    const row = await getQuestion(id);
+    if (row && id === q.id) row.closes_at = new Date(Date.now() - 60_000);
+    return row;
+  };
+  const late = await call("POST", `/api/questions/${q.id}/vote`, { key: "h2", body: { vote: "no" } });
+  assert.equal(late.status, 403);
+  assert.equal(late.json.error.code, "closed");
+  assert.match(late.json.error.message, /closed on \d{4}-\d{2}-\d{2}/); // a sliced date string, not a crash
+  const md = await call("GET", `/q/${q.id}`, { headers: { accept: "text/markdown" } });
+  assert.match(md.body, /Voting closes \d{4}-\d{2}-\d{2}/); // the markdown view must not 500 either
 });
 
 test("home page data: search, category counts and featured history (hidden in blind mode)", async () => {

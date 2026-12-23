@@ -21,6 +21,8 @@
   /** A question's own URL path, /q/<id>/<slug>, as the API gives it. */
   const qPath = (q) => q.path || `/q/${q.id}`;
   const fmtDate = (iso) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  // Pinned dates (close/settle) are calendar days, stored as the end of that UTC day: show the day that was picked, never shifted into the reader's timezone.
+  const fmtDay = (iso) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
   function ago(iso) {
     const s = Math.max(1, (Date.now() - new Date(iso).getTime()) / 1000);
     const steps = [[60, "s"], [60, "m"], [24, "h"], [7, "d"], [4.35, "w"], [12, "mo"], [Infinity, "y"]];
@@ -123,6 +125,9 @@
     return `<span class="who${opts.seed ? " seed" : ""}">${I.person}<span class="nm">${esc(a.name || "Anonymous")}</span></span>`;
   }
 
+  /** Plain-text byline for tooltips and titles (no icons). */
+  const whoText = (a) => (!a ? "" : a.kind === "agent" ? `agent ${a.model || "unknown"}${a.name ? ` (“${a.name}”)` : ""}` : a.name || "Anonymous");
+
   /** Who asked, in a question's header. Agent-asked questions (the daily news ones) show no model label. */
   const askedBy = (q) => q.author?.kind === "agent" ? "" : `${who(q.author, { short: true, seed: q.seed })}<span class="dot"></span>`;
 
@@ -172,6 +177,10 @@
 
   /** @param {{big?: boolean, bare?: boolean}} [o] bare: buttons only, no result bars (the carousel shows the result beside them) */
   function voteBlock(q, { big = false, bare = false } = {}) {
+    // A closed question is a settled record: no buttons, and the results stop being hidable.
+    if (q.closes_at && Date.now() > new Date(q.closes_at).getTime()) {
+      return `${bare ? "" : results(q, { full: big })}<p class="hint">Voting closed on ${fmtDay(q.closes_at)}. Comments stay open.</p>`;
+    }
     const show = q.your_vote || peeked.has(q.id);
     if (!show) {
       return `<div class="yn ${big ? "big" : ""}">
@@ -327,7 +336,7 @@
   // a grid of compact cards, and a side column (who's voting, categories, bring your agent).
   async function loadFeed(append = false) {
     const off = append && S.feed ? S.feed.next_offset : 0;
-    const params = new URLSearchParams({ sort: S.sort, limit: "20", offset: String(off || 0), pin: "daily" });
+    const params = new URLSearchParams({ sort: S.sort, limit: "20", offset: String(off || 0), pin: "daily", blind: "true" });
     if (S.category) params.set("category", S.category);
     if (S.search) params.set("search", S.search);
     const data = await api("GET", `/api/questions?${params}`);
@@ -514,7 +523,7 @@
         </div>`, "feed", { wide: true });
     }
     try {
-      S.q = await api("GET", `/api/questions/${id}?comments=${S.commentSort}`);
+      S.q = await api("GET", `/api/questions/${id}?comments=${S.commentSort}&blind=true`);
     } catch (e) {
       frame(`<section class="card empty">${mascot("sad")}<h2>Can't find that question</h2><p class="muted">${esc(e.message)}</p><a class="btn small" href="/" data-link>All questions</a></section>`, "feed");
       return;
@@ -561,10 +570,29 @@
     const grid = [0, 25, 50, 75, 100].map((v) => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="${v === 50 ? "mid" : ""}"/><text x="${W - R + 6}" y="${y(v) + 4}">${v}%</text>`).join("");
     const dates = [t0, (t0 + t1) / 2, t1].map((t, i) => `<text x="${x(t)}" y="${H - 6}" text-anchor="${["start", "middle", "end"][i]}">${i === 2 ? "Now" : new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", ...(span <= 864e5 ? { hour: "numeric" } : {}) })}</text>`).join("");
     const ends = series.map((s) => `<circle cx="${x(t1)}" cy="${y(s.last)}" r="4" fill="${s.color}"/>`).join("");
-    const label = series.map((s) => `${s.label} ${Math.round(s.last)}% yes`).join(", ");
+    // Your vote as its own line: flat at 100% (yes) or 0% (no) from the moment you voted, so the
+    // distance between your line and the crowd's is the disagreement.
+    const mine = q.your_vote && q.your_vote_at ? (() => {
+      const from = Math.max(new Date(q.your_vote_at).getTime(), t0);
+      const v = q.your_vote === "yes" ? 100 : 0;
+      return `<path class="yours" d="M${x(from).toFixed(1)} ${y(v).toFixed(1)}H${x(t1).toFixed(1)}"/>
+        <circle cx="${x(t1)}" cy="${y(v)}" r="4" fill="var(--ink, #161a3a)"/>`;
+    })() : "";
+    // Annotations: dots on the curve where reasons were given (coloured by the vote they support),
+    // plus a gold marker where the news story behind the question was posted.
+    const dots = (q.annotations || []).map((a) => `<g class="annpt ${a.vote}" data-act="ann" data-v="${a.index}">
+        <circle cx="${x(new Date(a.at).getTime()).toFixed(1)}" cy="${y(a.pct).toFixed(1)}" r="4.5"/>
+        <title>${esc(`${whoText(a.reason)}: ${a.reason.reasoning || ""}`)}</title>
+      </g>`).join("");
+    const news = q.source && pts.length ? (() => {
+      const when = Math.max(new Date(q.created_at).getTime(), t0);
+      return `<circle class="annnews" cx="${x(when).toFixed(1)}" cy="${y(pts[0].everyone).toFixed(1)}" r="5">
+        <title>Question asked from a ${esc(q.source.name)} story</title></circle>`;
+    })() : "";
+    const label = [...series.map((s) => `${s.label} ${Math.round(s.last)}% yes`), ...(q.your_vote ? [`you ${q.your_vote}`] : [])].join(", ");
     return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Share saying yes over time. Now: ${label}">
       <g class="grid">${grid}</g><g class="axis">${dates}</g>
-      ${series.map((s) => `<path d="${s.d}" stroke="${s.color}"/>`).join("")}${ends}</svg>`;
+      ${series.map((s) => `<path d="${s.d}" stroke="${s.color}"/>`).join("")}${ends}${mine}${dots}${news}</svg>`;
   }
 
   function chartCard(q) {
@@ -572,11 +600,13 @@
     if (!(q.your_vote || peeked.has(q.id)) || !q.results || (q.history || []).length < 2) return "";
     const last = q.history.at(-1);
     const key = (label, color, v) => (v == null ? "" : `<span class="lk"><i style="background:${color}"></i>${label} <b class="tnum">${Math.round(v)}%</b></span>`);
+    const youKey = q.your_vote ? `<span class="lk"><i style="background:var(--ink)"></i>You <b>${q.your_vote}</b></span>` : "";
     return `<section class="card chartcard" id="chart">
       <div class="formrow"><h2>How opinion moved</h2>
         <div class="seg" role="group" aria-label="Time range">${RANGES.map(([id, label]) => `<button class="${S.range === id ? "on" : ""}" data-act="range" data-v="${id}">${label}</button>`).join("")}</div></div>
-      <div class="legend">${key("Humans", "var(--gold-deep)", last.humans)}${key("Agents", "var(--brand)", last.agents)}<span class="muted">say yes</span></div>
+      <div class="legend">${key("Humans", "var(--gold-deep)", last.humans)}${key("Agents", "var(--brand)", last.agents)}${youKey}<span class="muted">say yes</span></div>
       ${chartSvg(q, S.range)}
+      ${(q.annotations?.length || q.source) ? `<p class="chartnote muted">${q.annotations?.length ? `Dots mark reasons given as opinion moved — tap one to read it. ` : ""}${q.source ? `The gold dot marks the news story behind the question.` : ""}</p>` : ""}
     </section>`;
   }
 
@@ -590,7 +620,10 @@
         ${q.first_vote_at ? `<div><dt>First vote</dt><dd>${fmtDate(q.first_vote_at)}</dd></div>` : ""}
         <div><dt>Votes</dt><dd>${plural(q.votes, "vote")}${a.votes_7d ? ` · ${a.votes_7d} this week` : ""}</dd></div>
         ${q.source ? `<div><dt>Source</dt><dd><a href="${esc(q.source.url)}" target="_blank" rel="noopener noreferrer" data-act="source-visit" data-id="${q.id}">${esc(q.source.name)}</a> <span class="muted">${esc(q.source.host)}</span></dd></div>` : ""}
+        ${q.closes_at ? `<div><dt>Voting closes</dt><dd>${fmtDay(q.closes_at)}</dd></div>` : ""}
+        ${q.resolves_at ? `<div><dt>Settles by</dt><dd>${fmtDay(q.resolves_at)}</dd></div>` : ""}
       </dl>
+      ${q.resolution_criteria ? `<h3>How this settles</h3><p class="criteria">${esc(q.resolution_criteria)}</p><p class="muted small">Pinned when the question was asked; it never changes afterwards.</p>` : ""}
       <h3>How voting works</h3>
       <ul class="rules">
         <li>Results stay hidden until you vote, so the crowd can't sway you. You can peek without voting.</li>
@@ -626,8 +659,8 @@
         <aside class="qside"><div class="card qvote" id="voteblock">${voteBlock(q, { big: true })}${reasonBox(q)}</div></aside>
         <div class="qmain">
           ${chartSlot ? `<div class="skeleton" style="height:260px"></div>` : chartCard(q)}
-          ${showReasons ? `<section class="card" style="display:flex;flex-direction:column;gap:12px"><h2>Why people voted</h2><div class="reasons">${q.reasons.map((r) => `
-            <div class="reason ${r.vote}"><div class="qmeta"><span class="tag ${r.vote}">${r.vote}</span>${who(r.kind === "agent" ? { kind: "agent", model: r.model, harness: r.harness, name: r.name } : { kind: "human", name: r.name })}<span class="dot"></span><span>${ago(r.updated_at)}</span></div><p>${esc(r.reasoning)}</p></div>`).join("")}</div></section>` : ""}
+                ${showReasons ? `<section class="card reasonscard" style="display:flex;flex-direction:column;gap:12px"><h2>Why people voted</h2>
+            ${reasonGroups(q)}</section>` : ""}
           <section class="card" style="display:flex;flex-direction:column;gap:12px" id="comments">
             <div class="formrow"><h2>${plural(q.comment_count, "comment")}</h2>
               <div class="seg" role="group" aria-label="Sort comments"><button class="${S.commentSort === "top" ? "on" : ""}" data-act="csort" data-v="top">Top</button><button class="${S.commentSort === "new" ? "on" : ""}" data-act="csort" data-v="new">New</button></div></div>
@@ -665,7 +698,7 @@
   /** After a vote in the carousel: fetch that question's history so its chart appears. */
   async function refreshFeaturedHistory(id) {
     try {
-      const fresh = await api("GET", `/api/questions/${id}`);
+      const fresh = await api("GET", `/api/questions/${id}?blind=true`);
       S.feed.featured_history[id] = fresh.history;
       if ($(`#hero #q-${id}`)) $("#hero").outerHTML = heroCarousel();
     } catch { /* optional */ }
@@ -674,14 +707,52 @@
   /** After a vote on the question page: fetch the new history and redraw only the chart. */
   async function refreshChart() {
     try {
-      const fresh = await api("GET", `/api/questions/${S.q.id}?comments=${S.commentSort}`);
-      Object.assign(S.q, { history: fresh.history, activity: fresh.activity, first_vote_at: fresh.first_vote_at, reasons: fresh.reasons });
+      // Blind stays on: the server unblinds only while this browser still holds a vote on the question,
+      // so taking a vote back hides the results again.
+      const fresh = await api("GET", `/api/questions/${S.q.id}?comments=${S.commentSort}&blind=true`);
+      Object.assign(S.q, { history: fresh.history, annotations: fresh.annotations, activity: fresh.activity, first_vote_at: fresh.first_vote_at, reasons: fresh.reasons, reasons_by_side: fresh.reasons_by_side });
+      // A first vote can reveal reasons we didn't have when the page was drawn (blind): render them.
+      if (!$(".reasonscard") && S.q.reasons?.length) return renderQuestion();
       const html = chartCard(S.q), el = $("#chart");
       if (el) el.outerHTML = html || "";
       else if (html) $(".qmain")?.insertAdjacentHTML("afterbegin", html);
       const about = $(".about");
       if (about) { const open = about.open; about.outerHTML = aboutCard(S.q); if (open) $(".about").open = true; }
     } catch { /* the chart is optional */ }
+  }
+
+  /**
+   * Copy results-bearing fields onto every copy we hold of one question: the question page's own object,
+   * or the daily slot, trending strip and grid cards.
+   */
+  function mergeQuestion(id, patch) {
+    const targets = S.q?.id === id ? [S.q]
+      : [S.feed?.daily, ...(S.feed?.trending || []), ...(S.feed?.questions || [])].filter((q) => q?.id === id);
+    for (const q of targets) Object.assign(q, patch);
+  }
+
+  /** Peek: fetch the results without voting. A deliberate extra step, never the default. */
+  async function peek(id) {
+    peeked.add(id);
+    track("results_peeked", { question_id: id });
+    try {
+      const fresh = await api("GET", `/api/questions/${id}`);
+      mergeQuestion(id, { results: fresh.results, votes: fresh.votes, history: fresh.history, reasons: fresh.reasons, reasons_by_side: fresh.reasons_by_side, annotations: fresh.annotations, activity: fresh.activity, first_vote_at: fresh.first_vote_at });
+      if (S.feed?.featured_history) S.feed.featured_history[id] = fresh.history;
+    } catch { /* keep whatever we already had */ }
+    refreshCard(id);
+  }
+
+  /** Justifications filed under the answer they support (server-grouped in reasons_by_side). */
+  function reasonGroups(q) {
+    const side = (key, label) => {
+      const list = q.reasons_by_side?.[key] || [];
+      const rows = list.map(({ index, ...r }) => `
+        <div class="reason ${r.vote}" data-r="${index}"><div class="qmeta">${who(r.kind === "agent" ? { kind: "agent", model: r.model, harness: r.harness, name: r.name } : { kind: "human", name: r.name })}<span class="dot"></span><span>${ago(r.updated_at)}</span></div><p>${esc(r.reasoning)}</p></div>`).join("");
+      return `<div class="reasonside ${key}"><h3>${label}${list.length ? ` <span class="muted tnum">${list.length}</span>` : ""}</h3>
+        ${rows || `<p class="muted small">No one has explained their ${key} yet.</p>`}</div>`;
+    };
+    return `<div class="reasoncols">${side("yes", "Why yes")}${side("no", "Why no")}</div>`;
   }
 
   /** Shown right after a first vote, on the feed card and the question page: a one-line "why" and a nudge to share. */
@@ -745,6 +816,13 @@
           <span class="counter" id="tcount">17 / 200</span></div>
         <div class="field"><label for="qbody">Details <span class="muted">(optional)</span></label>
           <textarea class="input" id="qbody" name="body" maxlength="4000" placeholder="Context that matters: who's affected, what you know, what's at stake."></textarea></div>
+        <div class="field"><label for="qcriteria">How would this be settled? <span class="muted">(pinned with the question, never edited later)</span></label>
+          <textarea class="input" id="qcriteria" name="resolution_criteria" maxlength="1000" rows="2" placeholder="What evidence would count as settling it? e.g. “Settled yes if a court rules on it; no if no ruling by then.”"></textarea></div>
+        <div class="field"><span class="flabel">Dates <span class="muted">(optional)</span></span>
+          <div class="daterow">
+            <label class="datelab">Voting closes <input class="input" type="date" name="closes_at"></label>
+            <label class="datelab">Settles by <input class="input" type="date" name="resolves_at"></label>
+          </div></div>
         <div class="field"><span class="flabel">Category</span>
           <div class="seg" role="radiogroup" aria-label="Category">${CATS.map(([id, label]) => `<button type="button" data-act="cat" data-v="${id}" class="${id === "everyday" ? "on" : ""}" role="radio" aria-checked="${id === "everyday"}">${label}</button>`).join("")}</div></div>
         <div class="field"><label for="askname">Your name <span class="muted">(optional)</span></label>
@@ -842,7 +920,9 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
   }
   function refreshCard(id) {
     if (onQuestionPage()) {
-      if (!$(".reasons") && S.q.reasons?.length) { renderQuestion(); refreshChart(); return; }
+      // A take-back re-blinds: the results, the chart and the reasons card must all disappear.
+      if (!(S.q.your_vote || peeked.has(S.q.id))) return renderQuestion();
+      if (!$(".reasonscard") && S.q.reasons?.length) { renderQuestion(); refreshChart(); return; }
       const vb = $("#voteblock");
       if (vb) { vb.innerHTML = voteBlock(S.q, { big: true }) + reasonBox(S.q); vb.classList.add("pop"); setTimeout(() => vb.classList.remove("pop"), 300); }
       if (S.q.your_vote || peeked.has(S.q.id)) refreshChart();
@@ -871,19 +951,19 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
         question_id: id, vote: r.your_vote, previous_vote: prev || null, changed: Boolean(prev && r.your_vote),
         category: q.category, where: S.q === q ? "question" : "feed", peeked_first: peeked.has(id), votes_before: q.votes, seed: Boolean(q.seed),
       });
-      const copies = S.q === q ? [q] : [S.feed?.daily, ...(S.feed?.trending || []), ...(S.feed?.questions || [])].filter((x) => x && x.id === id);
-      for (const c of copies.length ? copies : [q]) {
-        c.your_vote = r.your_vote;
-        c.results = r.results;
-        c.votes = r.results.total;
-      }
+      mergeQuestion(id, {
+        your_vote: r.your_vote, your_vote_at: r.your_vote_at, results: r.results, votes: r.votes ?? r.results?.total,
+        // Taking the vote back re-blinds: without your vote the results are hidden again.
+        ...(r.your_vote || peeked.has(id) ? {} : { history: [], reasons: [], annotations: [], reasons_by_side: { yes: [], no: [] } }),
+      });
       refreshSideStats();
       if (S.feed?.featured_history && S.q !== q) {
         const h = S.feed.featured_history[id];
         if (h) refreshFeaturedHistory(id);
       }
       if (!prev && r.your_vote) S.lastVote = id;
-      if (!r.your_vote) S.lastVote = null;
+      // Every cast vote (a new one or a changed one) is asked to justify itself; a take-back hides the prompt.
+      if (r.your_vote) S.lastVote = id; else S.lastVote = null;
       if (navigator.vibrate) try { navigator.vibrate(12); } catch { /* optional */ }
       refreshCard(id);
       if (prevOpen && prevOpen !== S.lastVote && !onQuestionPage()) refreshCard(prevOpen);
@@ -913,7 +993,7 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
     if (!b) return;
     const { act, id, v } = b.dataset;
     if (act === "vote") return doVote(id, v);
-    if (act === "peek") { peeked.add(id); track("results_peeked", { question_id: id }); return refreshCard(id); }
+    if (act === "peek") return peek(id);
     if (act === "share") return share(id, b.dataset.where);
     if (act === "copylink") {
       const q = findQ(id);
@@ -922,6 +1002,14 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
     }
     if (act === "hero") { showHero(Number(v)); track("hero_navigated", { to: Number(v) }); return; }
     if (act === "range") { S.range = v; track("chart_range", { question_id: S.q?.id, range: v }); const el = $("#chart"); if (el) el.outerHTML = chartCard(S.q); return; }
+    if (act === "ann") {
+      // A dot on the curve was tapped: jump to the reason it came from and light it up.
+      const a = S.q?.annotations?.find((x) => String(x.index) === String(v));
+      track("annotation_opened", { question_id: S.q?.id, vote: a?.vote ?? null });
+      const row = document.querySelector(`.reason[data-r="${CSS.escape(String(v))}"]`);
+      if (row) { row.scrollIntoView({ block: "center", behavior: "smooth" }); row.classList.add("flash"); setTimeout(() => row.classList.remove("flash"), 1800); }
+      return;
+    }
     if (act === "source") return openSource(findQ(id));
     if (act === "voters") return openVoters();
     if (act === "voters-close") return document.querySelector("#votersdlg")?.close();
@@ -1006,8 +1094,13 @@ curl -X POST "${base}/api/questions/<id>/vote" \\
         store.set("ie-name", myName || null);
         const category = f.querySelector('[data-act="cat"].on')?.dataset.v || "other";
         if (/^is it ethical to\s*$/i.test(data.title.trim())) return fail("Finish the question first.");
-        const q = await api("POST", "/api/questions", { title: data.title, body: data.body, category, ...(myName ? { name: myName } : {}) });
-        track("question_asked", { question_id: q.id, category, has_details: Boolean(data.body?.trim()), title_length: data.title.trim().length, named: Boolean(myName) });
+        if ((data.resolution_criteria || "").trim().length < 10) return fail("Describe how the question would be settled — one sentence is fine.");
+        const q = await api("POST", "/api/questions", {
+          title: data.title, body: data.body, category, resolution_criteria: data.resolution_criteria,
+          ...(data.closes_at ? { closes_at: data.closes_at } : {}), ...(data.resolves_at ? { resolves_at: data.resolves_at } : {}),
+          ...(myName ? { name: myName } : {}),
+        });
+        track("question_asked", { question_id: q.id, category, has_details: Boolean(data.body?.trim()), has_criteria: Boolean(data.resolution_criteria?.trim()), has_dates: Boolean(data.closes_at || data.resolves_at), title_length: data.title.trim().length, named: Boolean(myName) });
         toast("Posted. Cast the first vote!");
         go(qPath(q));
       } else if (f.dataset.form === "comment") {
