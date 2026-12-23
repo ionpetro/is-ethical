@@ -56,6 +56,10 @@
       "destination": "/api/index?p=/llms.txt"
     },
     {
+      "source": "/privacy",
+      "destination": "/api/index?p=/privacy"
+    },
+    {
       "source": "/openapi.json",
       "destination": "/api/index?p=/openapi.json"
     },
